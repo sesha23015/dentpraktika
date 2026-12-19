@@ -1,6 +1,9 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
   dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
 
+const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
+const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
+
 const fields = ["search", "direction_ids", "level_ids", "city_id", "format", "date_from", "date_to",
   "min_price_rub", "max_price_rub"];
 
@@ -23,7 +26,7 @@ function card(course, params) {
   return el("article", { class: "card" },
     box("pills", pill(formatName(course.format)), course.levels.map(level => pill(level, "neutral"))),
     el("h3", {}, link(course.title, target)),
-    el("p", {}, [dateRange(course), course.city?.name].filter(Boolean).join(" · ")),
+    el("p", {}, [dateRange(course, true), course.city?.name].filter(Boolean).join(" · ")),
     box("price-row", el("strong", {}, price(course.price_rub)), link("Подробнее →", target, "button secondary")));
 }
 
@@ -51,7 +54,7 @@ function applied(params, filters) {
 export async function catalogView({ api, params }) {
   const [filters, page] = await Promise.all([
     api("/filter-options"),
-    api("/courses?" + params.toString()).catch(error => {
+    api("/courses?" + apiQuery(params)).catch(error => {
       if (error.status !== 422) throw error;
       return { items: [], error: error.message };
     }),
@@ -96,7 +99,7 @@ export async function catalogView({ api, params }) {
     more.disabled = true;
     feedback.replaceChildren();
     try {
-      const query = new URLSearchParams(params);
+      const query = apiQuery(params);
       query.set("cursor", cursor);
       const next = await api("/courses?" + query);
       grid.append(...next.items.map(course => card(course, params)));
@@ -121,7 +124,7 @@ export async function catalogView({ api, params }) {
 }
 
 export async function courseView({ api, id, params }) {
-  const course = await api("/courses/" + id);
+  const course = await api("/courses/" + id + "?" + apiQuery());
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
   const copy = text => el("p", {}, text || "Не указано");
   return [
@@ -142,4 +145,3 @@ export async function courseView({ api, id, params }) {
         externalLink(course.external_url) || message("Ссылка организатора недоступна.", true))),
   ];
 }
-

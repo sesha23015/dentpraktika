@@ -14,8 +14,14 @@ export const link = (label, href, className = "") => el("a", { href, class: clas
 export const button = (label, onclick, style = "") =>
   el("button", { class: "button " + style, type: onclick ? "button" : "submit", onclick }, label);
 export const pill = (label, style = "") => el("span", { class: "pill " + style }, label);
-export const field = (label, control, hint) =>
-  el("label", { class: "field" }, label, control, hint && el("small", {}, hint));
+let fieldId = 0;
+export function field(label, control, hint) {
+  const id = "field-" + (++fieldId);
+  control.id = id;
+  if (hint) control.setAttribute("aria-describedby", id + "-hint");
+  return box("field", el("label", { for: id }, label), control,
+    hint ? el("small", { id: id + "-hint" }, hint) : null);
+}
 export const input = (name, value = "", attrs = {}) =>
   el("input", { name, value, ...attrs });
 export const select = (name, choices, value, blank, attrs = {}) =>
