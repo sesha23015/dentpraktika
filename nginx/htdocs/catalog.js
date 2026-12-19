@@ -1,0 +1,145 @@
+import { el, box, link, field, input, select, choices, button, pill, message, price,
+  dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
+
+const fields = ["search", "direction_ids", "level_ids", "city_id", "format", "date_from", "date_to",
+  "min_price_rub", "max_price_rub"];
+
+export function catalogLink(params = new URLSearchParams(), id) {
+  const query = params.toString();
+  return (id ? "#course/" + id : "#catalog") + (query ? "?" + query : "");
+}
+
+function hero() {
+  const formatRow = (symbol, heading, subtitle) => box("format", el("span", { class: "format-icon", "aria-hidden": "true" }, symbol),
+    box("", el("strong", {}, heading), el("small", {}, subtitle)));
+  return box("hero", box("", el("h1", {}, "Курсы для", el("br"), "стоматологов"),
+    el("p", {}, "Найдите обучение по навыку, уровню подготовки и датам.")),
+    box("formats", formatRow("О", "Очные курсы", "Ростов-на-Дону и область"),
+      formatRow("В", "Онлайн-курсы", "Из любого города")));
+}
+
+function card(course, params) {
+  const target = catalogLink(params, course.course_id);
+  return el("article", { class: "card" },
+    box("pills", pill(formatName(course.format)), course.levels.map(level => pill(level, "neutral"))),
+    el("h3", {}, link(course.title, target)),
+    el("p", {}, [dateRange(course), course.city?.name].filter(Boolean).join(" · ")),
+    box("price-row", el("strong", {}, price(course.price_rub)), link("Подробнее →", target, "button secondary")));
+}
+
+function applied(params, filters) {
+  const labels = {
+    search: value => "Поиск · " + value,
+    direction_ids: value => filters.directions.find(option => String(option.id) === value)?.name,
+    level_ids: value => filters.levels.find(option => String(option.id) === value)?.name,
+    city_id: value => filters.cities.find(option => String(option.id) === value)?.name,
+    format: formatName,
+    date_from: value => "С " + value,
+    date_to: value => "По " + value,
+    min_price_rub: value => "Цена от " + value + " ₽",
+    max_price_rub: value => "Цена до " + value + " ₽",
+  };
+  return box("pills applied", [...params].map(([key, value]) => {
+    const label = labels[key]?.(value);
+    if (!label) return null;
+    const next = new URLSearchParams(params);
+    next.delete(key, value);
+    return link(label + " ×", catalogLink(next), "pill");
+  }));
+}
+
+export async function catalogView({ api, params }) {
+  const [filters, page] = await Promise.all([
+    api("/filter-options"),
+    api("/courses?" + params.toString()).catch(error => {
+      if (error.status !== 422) throw error;
+      return { items: [], error: error.message };
+    }),
+  ]);
+
+  const go = data => {
+    const query = new URLSearchParams();
+    for (const name of fields) {
+      for (const raw of data.getAll(name)) {
+        const value = raw.trim();
+        if (value) query.append(name, value);
+      }
+    }
+    location.hash = catalogLink(query);
+  };
+  const filterForm = el("form", { id: "filters", class: "panel filter stack" },
+    box("filter-head", el("h2", {}, "Фильтры"), link("Сбросить", "#catalog", "link-button")),
+    choices("direction_ids", filters.directions, params.getAll("direction_ids"), "Направления", "все"),
+    choices("level_ids", filters.levels, params.getAll("level_ids"), "Уровни подготовки", "все"),
+    box("pair",
+      field("Цена от, ₽", input("min_price_rub", params.get("min_price_rub"), { type: "number", min: 0, step: ".01" })),
+      field("Цена до, ₽", input("max_price_rub", params.get("max_price_rub"), { type: "number", min: 0, step: ".01" }))),
+    box("pair",
+      field("Дата с", input("date_from", params.get("date_from"), { type: "date" })),
+      field("Дата по", input("date_to", params.get("date_to"), { type: "date" }))),
+    field("Формат", select("format", formats, params.get("format"), "Любой формат")),
+    field("Город", select("city_id", options(filters.cities), params.get("city_id"), "Любой город"),
+      "Подходящие онлайн-курсы также появятся в выдаче."),
+    button("Применить фильтры"));
+  handleForm(filterForm, go);
+
+  const search = box("panel search", input("search", params.get("search"), { form: "filters", type: "search",
+    maxlength: 256, placeholder: "Поиск по названию или программе", "aria-label": "Поиск по названию или программе" }),
+    el("button", { class: "button", type: "submit", form: "filters" }, "Найти"));
+
+  const grid = box("grid", page.items.map(course => card(course, params)));
+  const feedback = box("form-feedback");
+  let count = page.items.length;
+  let cursor = page.next_cursor;
+  const heading = el("h2", {}, count ? "Найдено: " + count + (cursor ? "+" : "") : "Курсы не найдены");
+  const more = button("Показать ещё", async () => {
+    more.disabled = true;
+    feedback.replaceChildren();
+    try {
+      const query = new URLSearchParams(params);
+      query.set("cursor", cursor);
+      const next = await api("/courses?" + query);
+      grid.append(...next.items.map(course => card(course, params)));
+      count += next.items.length;
+      cursor = next.next_cursor;
+      heading.textContent = "Найдено: " + count + (cursor ? "+" : "");
+      more.hidden = !cursor;
+    } catch (error) {
+      feedback.replaceChildren(message(error.message, true));
+    } finally {
+      more.disabled = false;
+    }
+  }, "secondary");
+  more.hidden = !cursor;
+  return [hero(), search, box("split", filterForm,
+    el("section", {}, box("results-head", heading, count ? el("span", { class: "muted" }, "Сначала ближайшие") : null),
+      applied(params, filters), page.error ? message(page.error, true) : null,
+      count ? grid : box("panel empty stack", el("h3", {}, "Нет курсов по этим условиям"),
+        el("p", {}, "Измените даты, бюджет или другие фильтры и повторите поиск."),
+        box("", link("Сбросить фильтры", "#catalog", "button secondary"))),
+      box("stack", feedback, box("", more))))];
+}
+
+export async function courseView({ api, id, params }) {
+  const course = await api("/courses/" + id);
+  const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
+  const copy = text => el("p", {}, text || "Не указано");
+  return [
+    link("← К результатам поиска", catalogLink(params), "trail"),
+    box("detail-hero", box("pills", [...course.directions, ...course.levels].map(label => pill(label, "light"))),
+      el("h1", {}, course.title)),
+    box("detail-grid", box("stack",
+      box("panel body-copy", el("h2", {}, "Программа курса"), el("h3", {}, "Теоретическая часть"),
+        copy(course.theory_program), el("hr", { class: "rule" }), el("h3", {}, "Практическая часть"),
+        copy(course.practice_program)),
+      box("panel body-copy", el("h2", {}, "Требования к участникам"), copy(course.requirements)),
+      box("panel body-copy", el("h2", {}, "Лектор"), copy(course.lecturer))),
+      box("panel stack", el("h2", { class: "section-label" }, "Условия участия"),
+        el("strong", { class: "cost" }, price(course.price_rub)),
+        el("p", { class: "muted" }, "Обязательные материалы включены"),
+        el("dl", {}, detail("Даты", dateRange(course, true)), detail("Формат", formatName(course.format)),
+          course.city ? detail("Город", course.city.name) : null),
+        externalLink(course.external_url) || message("Ссылка организатора недоступна.", true))),
+  ];
+}
+

@@ -1,21 +1,22 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ДентКурс — пилот сервиса поиска курсов</title>
-<style>body{font-family:sans-serif;margin:2rem;line-height:1.6} h1{font-size:1.5rem} ul{padding-left:1.2rem} code{background:#f4f4f4;padding:0.1rem 0.4rem;border-radius:3px}</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ДентПрактика — курсы для стоматологов</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-<h1>ДентКурс — пилот сервиса поиска курсов для начинающих стоматологов</h1>
-<p>Публичный каталог и API доступны по HTTPS на одном домене.</p>
-<p>Интерфейс каталога на React ожидает реализации. Доступны эндпоинты API:</p>
-<ul>
-<li><code>GET /api/v1/health/live</code> — процесс отвечает.</li>
-<li><code>GET /api/v1/health/ready</code> — готовность API (включая доступность БД).</li>
-<li><code>GET /api/v1/courses</code> — каталог опубликованных курсов.</li>
-<li><code>GET /api/v1/courses/{id}</code> — карточка курса.</li>
-</ul>
-<p><small>Тестовый стенд: самоподписанный сертификат, вымышленные данные, нет реальных секретов.</small></p>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#catalog"><span class="mark" aria-hidden="true">Д</span>ДентПрактика</a>
+      <nav class="nav" id="navigation" aria-label="Основная навигация"></nav>
+    </div>
+  </header>
+  <main class="wrap" id="app" tabindex="-1"></main>
+  <footer class="foot">
+    <div class="wrap foot-inner"><strong>ДентПрактика</strong><span>Каталог обучения для стоматологов</span></div>
+  </footer>
 </body>
 </html>
