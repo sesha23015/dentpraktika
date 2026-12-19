@@ -3,7 +3,7 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Date, Text, cast, column, func, select, table
+from sqlalchemy import BigInteger, CheckConstraint, Column, Date, MetaData, Table, Text, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
 
@@ -12,11 +12,15 @@ AnalyticsEvent = Literal["search", "course_open", "organizer_click"]
 EVENTS = ("search", "course_open", "organizer_click")
 REPORT_DAYS = 30
 
-_daily = table(
+metadata = MetaData()
+_daily = Table(
     "analytics_daily",
-    column("day", Date),
-    column("event", Text),
-    column("total", BigInteger),
+    metadata,
+    Column("day", Date, primary_key=True),
+    Column("event", Text, primary_key=True),
+    Column("total", BigInteger, nullable=False),
+    CheckConstraint("event IN ('search', 'course_open', 'organizer_click')", name="event"),
+    CheckConstraint("total > 0", name="positive_total"),
 )
 
 
