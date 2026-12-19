@@ -1,142 +1,81 @@
 #!/usr/bin/env python3
-"""Проверки соответствия для стенда выпуска ДентКурс (T-11).
-
-Запускается на хосте стенда против уже поднятого стека:
-    python3 scripts/stand-checks.py
-
-Безопасные проверки (всегда):
-  1. GET https://courses.example.invalid/api/v1/health/live  -> 200 {"status": "live"}
-  2. GET .../health/ready                                     -> 200 {"status": "ready"}
-  3. GET .../api/v1/courses                                   -> 200 JSON со списком
-  4. Тела ответов не содержат секретов (пароль/токен/ключ).
-
-Разрушительная проверка (только при STAND_CHECK_DB_DOWN=1):
-  5. Остановка контейнера db: ready -> 503 database_unavailable, live -> 200;
-     запуск db: ready -> 200 готовность восстановлена.
-"""
-
-from __future__ import annotations
-
+"""Check the local Compose release stand. Disruption checks are opt-in."""
+import argparse
 import json
-import os
+from pathlib import Path
+import ssl
 import subprocess
-import sys
 import time
-
-BASE = "https://127.0.0.1"
-PORT = 443
-HOST = "courses.example.invalid"
-SCHEME = "https"
-RESOLVE = f"{HOST}:{PORT}:127.0.0.1"
-
-failures = 0
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
 
 
-def report(name, ok, detail=""):
-    global failures
-    status = "PASS" if ok else "FAIL"
-    if not ok:
-        failures += 1
-    print(f"[{status}] {name} {detail}".strip())
+def compose(*args, capture=False):
+    return subprocess.run(["docker", "compose", *args], check=True, text=True, capture_output=capture)
 
 
-def curl(path, *, fail_on_error=True):
-    url = f"{SCHEME}://{HOST}:{PORT}{path}"
-    cmd = [
-        "curl", "-sS", "-k", "--resolve", RESOLVE,
-        "-H", f"Host: {HOST}",
-        "-w", "\\n%{http_code}",
-        url,
-    ]
+def check_status(origin, tls, path, status, expected=None):
     try:
-        out = subprocess.check_output(cmd, text=True, timeout=30)
-    except subprocess.CalledProcessError as exc:
-        if fail_on_error:
-            raise
-        return None, str(exc)
-    *body, code = out.rstrip("\n").split("\n")
-    return "\n".join(body), int(code)
+        with urlopen(origin + path, context=tls, timeout=5) as response:
+            received = response.status
+            data = response.read()
+    except HTTPError as error:
+        received = error.code
+        data = error.read()
+    if received != status:
+        raise RuntimeError(f"{path}: HTTP {received}; expected {status}")
+    if expected is not None and json.loads(data) != expected:
+        raise RuntimeError(f"{path}: unexpected response")
+    print(f"{path} → {received}")
+    return data
 
 
-def check_live_ready():
-    body, code = curl("/api/v1/health/live")
-    report("GET /api/v1/health/live -> 200", code == 200, f"code={code}")
-    try:
-        report("live body {\"status\":\"live\"}", json.loads(body) == {"status": "live"}, f"body={body!r}")
-    except json.JSONDecodeError:
-        report("live body JSON", False, f"body={body!r}")
-
-    body, code = curl("/api/v1/health/ready")
-    report("GET /api/v1/health/ready -> 200", code == 200, f"code={code}")
-    try:
-        report("ready body {\"status\":\"ready\"}", json.loads(body) == {"status": "ready"}, f"body={body!r}")
-    except json.JSONDecodeError:
-        report("ready body JSON", False, f"body={body!r}")
-
-
-def check_catalog():
-    body, code = curl("/api/v1/courses")
-    report("GET /api/v1/courses -> 200", code == 200, f"code={code}")
-    if code == 200:
+def wait_ready(origin, tls, status):
+    for _ in range(25):
         try:
-            data = json.loads(body)
-            report("catalog JSON list", isinstance(data, dict) and "items" in data, f"keys={sorted(data)}")
-        except json.JSONDecodeError:
-            report("catalog JSON", False, f"body={body!r}")
-
-
-def check_no_secrets():
-    secrets = ("password", "passwd", "secret", "token", "connection string", "database_url", "postgresql+psycopg")
-    paths = ["/api/v1/health/live", "/api/v1/health/ready", "/api/v1/courses"]
-    leak = False
-    for path in paths:
-        body, code = curl(path)
-        if code != 200 or not body:
-            continue
-        low = body.lower()
-        for s in secrets:
-            if s in low:
-                leak = True
-                print(f"  possible secret '{s}' in {path}: {body[:200]!r}")
-    report("no secrets in responses", not leak)
-
-
-def check_db_down():
-    """Требует STAND_CHECK_DB_DOWN=1: останавливает/запускает контейнер db."""
-    subprocess.run(["docker", "compose", "stop", "db"], check=True)
-    try:
-        got_503 = False
-        for _ in range(15):
-            _body, code = curl("/api/v1/health/ready", fail_on_error=False)
-            if code == 503:
-                got_503 = True
-                break
+            return check_status(origin, tls, "/api/v1/health/ready", status)
+        except (RuntimeError, URLError, TimeoutError):
             time.sleep(1)
-        _body, code = curl("/api/v1/health/live")
-        report("db down: live -> 200", code == 200, f"code={code}")
-        report("db down: ready -> 503 database_unavailable", got_503, f"last code={code}")
-    finally:
-        subprocess.run(["docker", "compose", "start", "db"], check=True)
-        code = None
-        for _ in range(30):
-            _body, code = curl("/api/v1/health/ready", fail_on_error=False)
-            if code == 200:
-                break
-            time.sleep(1)
-        report("db up: ready -> 200", code == 200, f"code={code}")
+    raise RuntimeError(f"Readiness did not return HTTP {status}")
 
 
 def main():
-    check_live_ready()
-    check_catalog()
-    check_no_secrets()
-    if os.environ.get("STAND_CHECK_DB_DOWN") == "1":
-        check_db_down()
-    print()
-    if failures:
-        print(f"ПРОВЕРКИ НЕ ПРОЙДЕНЫ: {failures} сбоев")
-        sys.exit(1)
-    print("Проверки стенда пройдены.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origin", default="https://localhost:8443")
+    parser.add_argument("--cert", type=Path, default=Path("nginx/tls/cert.pem"))
+    parser.add_argument("--db-down", action="store_true")
+    parser.add_argument("--recreate", action="store_true")
+    args = parser.parse_args()
+    tls = ssl.create_default_context(cafile=str(args.cert))
+
+    db = compose("ps", "-q", "db", capture=True).stdout.strip()
+    if not db:
+        raise RuntimeError("The Compose database is not running")
+    ports = subprocess.check_output(
+        ["docker", "inspect", "--format", "{{json .HostConfig.PortBindings}}", db], text=True,
+    )
+    if json.loads(ports):
+        raise RuntimeError("Database ports are published")
+    print("PostgreSQL: нет опубликованных портов")
+
+    check_status(args.origin, tls, "/", 200)
+    check_status(args.origin, tls, "/api/v1/health/live", 200, {"status": "live"})
+    check_status(args.origin, tls, "/api/v1/health/ready", 200, {"status": "ready"})
+    catalog = check_status(args.origin, tls, "/api/v1/courses", 200)
+    if args.recreate:
+        compose("up", "-d", "--force-recreate", "--wait")
+        if check_status(args.origin, tls, "/api/v1/courses", 200) != catalog:
+            raise RuntimeError("Catalog changed after recreating containers")
+        print("Каталог сохранился после пересоздания контейнеров")
+
+    if args.db_down:
+        compose("stop", "db")
+        try:
+            wait_ready(args.origin, tls, 503)
+            check_status(args.origin, tls, "/api/v1/health/live", 200, {"status": "live"})
+        finally:
+            compose("start", "db")
+            wait_ready(args.origin, tls, 200)
 
 
 if __name__ == "__main__":

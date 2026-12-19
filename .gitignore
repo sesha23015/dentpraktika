@@ -15,3 +15,4 @@ nginx/tls/
 *.sql.gz
 test-results/
 playwright-report/
+*.dump

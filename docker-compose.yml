@@ -1,70 +1,64 @@
-version: "3.8"
-
 services:
-  # PostgreSQL во внутренней сети. Порт 5432 не публикуется: внешний доступ к БД закрыт.
   db:
     image: postgres:16-alpine
+    command: ["postgres", "-c", "log_parameter_max_length=0", "-c", "log_parameter_max_length_on_error=0", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-dentcourse}
       POSTGRES_USER: ${POSTGRES_USER:-dentcourse}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local PostgreSQL password in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    networks:
-      - dentcourse-net
+    networks: [private]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dentcourse} -d ${POSTGRES_DB:-dentcourse}"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
       timeout: 3s
-      retries: 15
+      retries: 20
     restart: unless-stopped
 
-  # Приложение FastAPI: перед стартом применяются миграции Alembic (docker-entrypoint.py).
   api:
     build:
       context: ./backend
-      dockerfile: Dockerfile
+      target: runtime
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-dentcourse}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-dentcourse}}
-      DENTCOURSE_AUTH_ORIGIN: ${DENTCOURSE_AUTH_ORIGIN:-https://courses.example.invalid}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-dentcourse}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-dentcourse}}
+      DENTCOURSE_AUTH_ORIGIN: ${DENTCOURSE_AUTH_ORIGIN:-https://localhost:8443}
     depends_on:
       db:
         condition: service_healthy
-    networks:
-      - dentcourse-net
+    networks: [private]
     healthcheck:
-      test:
-        - "CMD"
-        - "python3"
-        - "-c"
-        - "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).status == 200 else 1)"
-      interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 15s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
     restart: unless-stopped
 
-  # Nginx: приём HTTPS на одном домене, прокси /api к FastAPI, статика под /.
-  # Доступен на хосте через порт 443; PostgreSQL извне недоступен.
   nginx:
-    build:
-      context: ./nginx
-      dockerfile: Dockerfile
+    build: ./nginx
     ports:
-      - "127.0.0.1:443:443"
+      - "${DENTCOURSE_BIND_ADDRESS:-127.0.0.1}:${DENTCOURSE_HTTPS_PORT:-8443}:443"
     volumes:
       - ./nginx/tls:/etc/nginx/tls:ro
     depends_on:
       api:
         condition: service_healthy
-    networks:
-      - dentcourse-net
+    networks: [private, edge]
     restart: unless-stopped
+
+  tests:
+    build:
+      context: ./backend
+      target: tests
+    profiles: [test]
+    network_mode: none
+    volumes:
+      - ./docs:/app/docs:ro
 
 volumes:
   pgdata:
 
 networks:
-  dentcourse-net:
-    # Внутренняя сеть: только compose-сервисы видят друг друга и базу.
+  private:
     internal: true
+  edge:

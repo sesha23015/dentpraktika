@@ -1,14 +1,28 @@
-# Образ сервиса ДентКурс (без интернет-сборки: офлайн-стенд).
-# runtime-библиотеки и стандартная библиотека Python копируются со хоста в staging-директорию
-# скриптом ../scripts/collect-rootfs.sh; образ собирается без базового образа (FROM scratch).
-FROM scratch
+FROM python:3.12-slim-bookworm AS runtime
+ENV PYTHONUNBUFFERED=1 UV_PROJECT_ENVIRONMENT=/opt/dentcourse
+WORKDIR /app/backend
 
-COPY rootfs-py/ /
+RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv==0.12.23
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project --no-cache
+COPY dentcourse ./dentcourse
+COPY migrations ./migrations
+COPY alembic.ini docker-entrypoint.py ./
+RUN uv sync --locked --no-dev --no-editable --no-cache \
+    && useradd --system --create-home dentcourse
 
-WORKDIR /app
-ENV PYTHONUNBUFFERED=1 \
-    LD_LIBRARY_PATH=/home/kirill/.pyenv/versions/3.12.12/lib:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
-
+ENV PATH="/opt/dentcourse/bin:${PATH}"
+USER dentcourse
 EXPOSE 8000
+ENTRYPOINT ["python", "docker-entrypoint.py"]
 
-ENTRYPOINT ["/home/kirill/.pyenv/versions/3.12.12/bin/python3", "/app/docker-entrypoint.py"]
+FROM runtime AS tests
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql \
+    && rm -rf /var/lib/apt/lists/*
+COPY tests ./tests
+COPY test-entrypoint.sh ./
+USER dentcourse
+ENTRYPOINT ["sh", "test-entrypoint.sh"]
