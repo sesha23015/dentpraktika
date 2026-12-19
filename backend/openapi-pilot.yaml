@@ -818,6 +818,58 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         '409': {$ref: '#/components/responses/RevisionConflict'}
         '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/analytics/events:
+    post:
+      operationId: recordAnalyticsEvent
+      summary: Добавить событие к дневному счётчику
+      tags: [analytics]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [event]
+              properties:
+                event: {type: string, enum: [search, course_open, organizer_click]}
+      responses:
+        '204': {description: Событие учтено.}
+        '403': {$ref: '#/components/responses/OriginDenied'}
+        '413':
+          description: Тело запроса превышает 128 байт.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/analytics:
+    get:
+      operationId: readAnalyticsTotals
+      summary: Получить счётчики за 30 календарных дней по UTC
+      tags: [analytics]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Суммы за последние 30 дней, включая текущий.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [search, course_open, organizer_click]
+                properties:
+                  search: {type: integer}
+                  course_open: {type: integer}
+                  organizer_click: {type: integer}
+              example: {search: 12, course_open: 8, organizer_click: 3}
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
 components:
   securitySchemes:
     SessionCookie: {type: apiKey, in: cookie, name: __Host-dentcourse_session}

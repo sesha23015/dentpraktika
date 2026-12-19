@@ -81,3 +81,6 @@
   @media(max-width:690px){.hero{grid-template-columns:1fr;padding:26px 22px}.formats{padding:8px 10px}.course-list li>*:nth-child(2){display:block}}
   main:focus{outline:none}
   .filter input[type=date]{padding-inline:6px;font-size:12px}
+  .analytics-totals{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  .analytics-totals dd{font-size:27px}
+  section[aria-labelledby=analytics-title]{margin-bottom:20px}

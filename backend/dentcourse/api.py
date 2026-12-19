@@ -22,7 +22,7 @@ from sqlalchemy.exc import (
 )
 from starlette.exceptions import HTTPException
 
-from dentcourse import access, admin_http, catalog, course_data, courses, organizer_http
+from dentcourse import access, admin_http, analytics, catalog, course_data, courses, organizer_http
 from dentcourse.access import AccessDenied, sign_out
 from dentcourse.auth_http import (
     AUTH_ERRORS,
@@ -39,6 +39,7 @@ from dentcourse.auth_http import (
     read_json_body,
     require_cookie,
     require_csrf,
+    require_origin,
     require_session,
 )
 from dentcourse.catalog_http import (
@@ -801,6 +802,55 @@ def _admin_transaction(request: Request, response: Response) -> Iterator[Connect
     except (access.InvalidAccountInput, admin_http.InvalidAdminQuery):
         raise AuthError("validation_error") from None
     response.headers.update(_NO_CACHE)
+
+
+async def _analytics_event(request: Request) -> analytics.EventBody:
+    require_origin(request)
+    return await read_json_body(request, analytics.EventBody, max_bytes=128)
+
+
+@app.post(
+    "/api/v1/analytics/events",
+    tags=["analytics"],
+    operation_id="recordAnalyticsEvent",
+    summary="Добавить событие к дневному счётчику",
+    status_code=204,
+    response_class=Response,
+    responses={
+        **_auth_responses(
+            "origin_forbidden", "validation_error", "request_too_large",
+            "unsupported_media_type", "auth_unavailable",
+        ),
+        500: {"model": ErrorResponse, "description": "Внутренняя ошибка сервиса."},
+    },
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/json": {"schema": analytics.EventBody.model_json_schema()},
+    }}},
+)
+def post_analytics_event(
+    request: Request,
+    response: Response,
+    event: Annotated[analytics.EventBody, Depends(_analytics_event)],
+) -> None:
+    with transaction(request) as connection:
+        analytics.record_event(connection, event.event)
+    response.headers.update(_NO_CACHE)
+
+
+@app.get(
+    "/api/v1/admin/analytics",
+    tags=["analytics"],
+    operation_id="readAnalyticsTotals",
+    summary="Получить счётчики за 30 календарных дней по UTC",
+    responses=_admin_responses(200, "Суммы за последние 30 дней, включая текущий."),
+)
+def admin_analytics(
+    request: Request, response: Response, cookie: BrowserCookie,
+) -> analytics.AnalyticsTotals:
+    token = require_cookie(cookie)
+    with _admin_transaction(request, response) as connection:
+        require_session(connection, token, role="admin")
+        return analytics.read_totals(connection)
 
 
 @app.exception_handler(access.DuplicateLogin)

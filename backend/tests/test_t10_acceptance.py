@@ -113,7 +113,7 @@ class PilotAcceptanceHttpTests(PostgreSQLHttpTests):
         cls.start_http("dentcourse.api:app", cls.production_socket)
 
     def setUp(self):
-        self.assertEqual(self.revision, "0003")
+        self.assertEqual(self.revision, "0004")
         self.clock(datetime.now(timezone.utc))
         self.marker = f"t10{uuid4().hex}"
         self.password = f"fixture-admin-pass-{self.marker}"

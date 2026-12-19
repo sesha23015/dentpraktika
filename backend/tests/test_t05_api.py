@@ -236,6 +236,8 @@ class HttpTests(PostgreSQLHttpTests):
                 "/api/v1/courses",
                 "/api/v1/courses/{id}",
                 "/api/v1/admin/organizers",
+                "/api/v1/analytics/events",
+                "/api/v1/admin/analytics",
                 "/api/v1/admin/organizers/{id}/password",
                 "/api/v1/admin/organizers/{id}/access",
                 "/api/v1/admin/courses",

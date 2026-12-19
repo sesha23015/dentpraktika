@@ -237,7 +237,20 @@ export function adminView({ api }) {
       box("", statusPill(course.publication_state)), feedback, box("", toggle));
     return panel;
   }
-  return [box("page-head", heading("Администрирование")),
+  const figures = box("stack", el("p", { class: "muted", role: "status" }, "Загрузка…"));
+  const analytics = el("section", { class: "panel stack", "aria-labelledby": "analytics-title" },
+    el("h2", { id: "analytics-title" }, "Аналитика каталога"),
+    el("p", { class: "muted" }, "За 30 календарных дней, включая текущий день по UTC."), figures);
+  const counters = [["search", "Поиски"], ["course_open", "Открытия карточек"],
+    ["organizer_click", "Переходы к организаторам"]];
+  void api("/admin/analytics").then(totals => {
+    const number = new Intl.NumberFormat("ru-RU");
+    figures.replaceChildren(el("dl", { class: "analytics-totals" },
+      counters.map(([key, label]) => box("", el("dt", {}, label),
+        el("dd", { "data-metric": key }, number.format(totals[key]))))));
+  }).catch(error => figures.replaceChildren(message(error.message, true)));
+
+  return [box("page-head", heading("Администрирование")), analytics,
     box("detail-grid", box("stack", form, lookup, result), box("stack", moderation, moderationResult))];
 }
 

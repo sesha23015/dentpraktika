@@ -1,5 +1,6 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
   dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
+import { recordEvent } from "./analytics.js";
 
 const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
@@ -68,6 +69,7 @@ export async function catalogView({ api, params }) {
         if (value) query.append(name, value);
       }
     }
+    if (query.size) recordEvent("search");
     location.hash = catalogLink(query);
   };
   const filterForm = el("form", { id: "filters", class: "panel filter stack" },
@@ -125,6 +127,11 @@ export async function catalogView({ api, params }) {
 
 export async function courseView({ api, id, params }) {
   const course = await api("/courses/" + id + "?" + apiQuery());
+  const organizerLink = externalLink(course.external_url);
+  organizerLink?.addEventListener("click", () => recordEvent("organizer_click"));
+  organizerLink?.addEventListener("auxclick", event => {
+    if (event.button === 1) recordEvent("organizer_click");
+  });
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
   const copy = text => el("p", {}, text || "Не указано");
   return [
@@ -142,6 +149,6 @@ export async function courseView({ api, id, params }) {
         el("p", { class: "muted" }, "Обязательные материалы включены"),
         el("dl", {}, detail("Даты", dateRange(course, true)), detail("Формат", formatName(course.format)),
           course.city ? detail("Город", course.city.name) : null),
-        externalLink(course.external_url) || message("Ссылка организатора недоступна.", true))),
+        organizerLink || message("Ссылка организатора недоступна.", true))),
   ];
 }

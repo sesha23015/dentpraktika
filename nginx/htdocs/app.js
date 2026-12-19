@@ -1,6 +1,7 @@
 import { el, box, link, button, message } from "./ui.js";
 import { catalogView, courseView } from "./catalog.js";
 import { loginView, organizerView, editorView, adminView } from "./cabinet.js";
+import { recordEvent } from "./analytics.js";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
@@ -80,6 +81,7 @@ async function render() {
     const content = await views[page]({ api, id, params: new URLSearchParams(query), setSession });
     if (current !== renderId) return;
     main.replaceChildren(...[content].flat());
+    if (page === "course") recordEvent("course_open");
   } catch (error) {
     if (current !== renderId) return;
     main.replaceChildren(box("panel stack", message(error.message, true),
