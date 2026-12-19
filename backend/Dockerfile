@@ -23,6 +23,6 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql \
     && rm -rf /var/lib/apt/lists/*
 COPY tests ./tests
-COPY test-entrypoint.sh ./
+COPY test-entrypoint.sh openapi-pilot.yaml ./
 USER dentcourse
 ENTRYPOINT ["sh", "test-entrypoint.sh"]

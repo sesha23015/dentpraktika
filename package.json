@@ -1,0 +1,11 @@
+{
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  },
+  "name": "dentpraktika",
+  "private": true,
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "test:browser": "node --test tests/pilot.test.mjs"
+  }
+}
