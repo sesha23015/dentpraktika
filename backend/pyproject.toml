@@ -1,0 +1,26 @@
+[build-system]
+requires = ["uv-build==0.12.23"]
+build-backend = "uv_build"
+
+[project]
+name = "dentcourse-backend"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic==1.19.1",
+    "argon2-cffi==25.1.0",
+    "fastapi==0.168.3",
+    "idna==3.22",
+    "psycopg==3.3.10",
+    "pydantic==2.14.4",
+    "sqlalchemy==2.0.52",
+    "starlette==1.10.0",
+    "uvicorn==0.58.0",
+]
+
+[project.scripts]
+create-admin = "dentcourse.cli:create_admin_command"
+
+[tool.uv.build-backend]
+module-name = "dentcourse"
+module-root = ""

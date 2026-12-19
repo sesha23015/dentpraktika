@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.runtime/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+rootfs-*/
+nginx/tls/
+*.pem
+*.key
+*.sql.gz
+test-results/
+playwright-report/

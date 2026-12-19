@@ -1,0 +1,1476 @@
+openapi: 3.1.0
+info:
+  title: Проект API пилота поиска стоматологических курсов
+  version: 1.0.0-draft
+  description: Проектный контракт для интеграции пилота. Доступность операций на работающем сервере определяет
+    фактическая схема /api/v1/openapi.json. Доступны проверки live и ready, вход, данные сеанса, выход,
+    публичные справочники, список и подробная карточка. Публичное чтение доступно без сеанса. Организатор работает
+    только со своими карточками, администратор управляет кабинетами организаторов
+    и модерацией. Сессия обеих ролей проверяется на каждом защищённом запросе, включая чтение, которое обновляет
+    время активности. Таймаут бездействия составляет 60 минут для организатора и 30 минут для администратора,
+    абсолютный срок — 8 часов. Серверный токен передаётся в cookie с HttpOnly, Secure и SameSite=Lax.
+    Запись требует доверенного Origin и X-CSRF-Token текущего сеанса. Вход требует доверенного Origin и JSON.
+    По умолчанию допускается 10 неудачных попыток за 15 минут на логин и 60 за 15 минут на IP.
+    Ответы сеансов и публичного каталога включают Cache-Control no-store. Коды ошибок предназначены для машинной обработки.
+tags:
+- {name: Технические проверки}
+- {name: Публичные}
+- {name: Сеансы}
+- {name: Организатор}
+- {name: Администратор}
+paths:
+  /api/v1/health/live:
+    get:
+      operationId: live
+      summary: Проверить работу процесса
+      tags: [Технические проверки]
+      x-access: public
+      responses:
+        '200':
+          description: Процесс отвечает.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveStatus'}
+              example: {status: live}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/health/ready:
+    get:
+      operationId: ready
+      summary: Проверить доступность PostgreSQL
+      tags: [Технические проверки]
+      x-access: public
+      responses:
+        '200':
+          description: База данных отвечает.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReadyStatus'}
+              example: {status: ready}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/filter-options:
+    get:
+      operationId: getFilterOptions
+      summary: Прочитать справочники фильтра
+      tags: [Публичные]
+      x-access: public
+      responses:
+        '200':
+          description: Значения из справочников. Пример показывает по одному значению направлений, уровней и городов.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FilterOptions'}
+              example:
+                directions:
+                - {id: 2, name: Эндодонтия}
+                levels:
+                - {id: 1, name: Базовый}
+                formats: [offline, online]
+                cities:
+                - {id: 8, name: Вымышленный город, tzid: Europe/Moscow}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/courses:
+    get:
+      operationId: listCourses
+      summary: Найти опубликованные курсы
+      tags: [Публичные]
+      x-access: public
+      description: Поиск учитывает все слова с русскими словоформами по названию и программе одного опубликованного
+        снимка. Между фильтрами действует AND, внутри каждого списка направлений и уровней действует OR. Период
+        должен целиком входить в заданные границы по исходному местному календарю. Фильтр города включает подходящие
+        онлайн-курсы. Выдача упорядочена по времени начала и ID. Истечение видимости в полночь после последнего
+        дня в исходном поясе применяется и к списку, и к карточке. Продолжение выдачи использует время начала и ID
+        последнего результата. Используйте курсор с теми же фильтрами.
+      parameters:
+      - in: query
+        name: search
+        description: Слова запроса.
+        schema: {type: string, maxLength: 256, default: ''}
+      - in: query
+        name: direction_ids
+        description: Направления через повторяющийся параметр. Достаточно одного совпадения. ID справочника до 32767.
+        schema:
+          type: array
+          items: {type: integer, minimum: 1, maximum: 32767}
+          maxItems: 100
+        style: form
+        explode: true
+        example: [2, 3]
+      - in: query
+        name: level_ids
+        description: Уровни через повторяющийся параметр. Достаточно одного совпадения. ID справочника до 32767.
+        schema:
+          type: array
+          items: {type: integer, minimum: 1, maximum: 32767}
+          maxItems: 100
+        style: form
+        explode: true
+        example: [1, 2]
+      - in: query
+        name: format
+        description: Формат проведения.
+        schema: {$ref: '#/components/schemas/CourseFormat'}
+      - in: query
+        name: city_id
+        description: Город для офлайн-курсов.
+        schema: {$ref: '#/components/schemas/Id'}
+      - in: query
+        name: date_from
+        description: Нижняя граница локальной даты начала, включительно.
+        schema: {type: string, format: date}
+      - in: query
+        name: date_to
+        description: Верхняя граница локальной даты окончания, включительно.
+        schema: {type: string, format: date}
+      - in: query
+        name: min_price_rub
+        description: Нижняя граница цены, включительно.
+        schema: {$ref: '#/components/schemas/Rubles'}
+      - in: query
+        name: max_price_rub
+        description: Верхняя граница цены, включительно.
+        schema: {$ref: '#/components/schemas/Rubles'}
+      - in: query
+        name: tzid
+        description: Пояс отображения времени в выдаче.
+        schema: {$ref: '#/components/schemas/TimeZone', default: Europe/Moscow, minLength: 1, maxLength: 255}
+      - in: query
+        name: limit
+        description: Максимальное число записей.
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      - in: query
+        name: cursor
+        description: Продолжение выборки с теми же параметрами.
+        schema: {$ref: '#/components/schemas/CatalogCursor'}
+      responses:
+        '200':
+          description: 'Подходящие курсы. Пустая выдача содержит массив items: [] и next_cursor: null.'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogPage'}
+              example:
+                items:
+                - course_id: 42
+                  title: Современная эндодонтия
+                  levels: [Базовый]
+                  price_rub: '6500.00'
+                  starts_at: '2027-02-20T10:00:00+03:00'
+                  ends_at: '2027-02-20T17:00:00+03:00'
+                  source_tzid: Europe/Moscow
+                  display_tzid: Europe/Moscow
+                  format: online
+                  city: null
+                next_cursor: null
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/courses/{id}:
+    get:
+      operationId: readCourse
+      summary: Прочитать опубликованную карточку
+      tags: [Публичные]
+      x-access: public
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      - in: query
+        name: tzid
+        description: Пояс отображения времени в карточке.
+        schema: {$ref: '#/components/schemas/TimeZone', default: Europe/Moscow, minLength: 1, maxLength: 255}
+      responses:
+        '200':
+          description: Опубликованная карточка с исходной ссылкой.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicCourse'}
+              example:
+                course_id: 42
+                title: Современная эндодонтия
+                levels: [Базовый]
+                price_rub: '6500.00'
+                starts_at: '2027-02-20T10:00:00+03:00'
+                ends_at: '2027-02-20T17:00:00+03:00'
+                source_tzid: Europe/Moscow
+                display_tzid: Europe/Moscow
+                format: online
+                city: null
+                directions: [Эндодонтия]
+                theory_program: Диагностика и планирование лечения
+                practice_program: null
+                lecturer: Вымышленный лектор
+                requirements: Базовая подготовка
+                external_url: https://пример.invalid/курс?src=%D0%B0
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Начать сеанс организатора или администратора
+      tags: [Сеансы]
+      x-access: shared
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      description: Вход с JSON размером до 64 КиБ. После достижения любого лимита сервер возвращает 429 и Retry-After.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Credentials'}
+      responses:
+        '200':
+          description: Сеанс начат.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrowserSession'}
+              example:
+                role: organizer
+                organizer_id: 11
+                csrf_token: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        '401': {$ref: '#/components/responses/Credentials'}
+        '403': {$ref: '#/components/responses/OriginDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '429': {$ref: '#/components/responses/RateLimit'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/session:
+    get:
+      operationId: getSession
+      summary: Восстановить данные текущего сеанса
+      tags: [Сеансы]
+      x-access: shared
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Роль, кабинет организатора и отдельный CSRF-токен текущего сеанса.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BrowserSession'}
+              example:
+                role: organizer
+                organizer_id: 11
+                csrf_token: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Завершить текущий сеанс
+      tags: [Сеансы]
+      x-access: shared
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      responses:
+        '204':
+          description: Текущий сеанс завершён.
+          headers:
+            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/BrowserWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/organizer/courses:
+    get:
+      operationId: listOwnCourses
+      summary: Прочитать список своих карточек
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      responses:
+        '200':
+          description: Карточки кабинета.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnCourseList'}
+              example:
+                items:
+                - course_id: 42
+                  revision: 3
+                  publication_state: unpublished
+                  published_at: null
+                  title: Современная эндодонтия
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: createDraft
+      summary: Создать пустой черновик
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      responses:
+        '201':
+          description: Создана собственная карточка.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+              example:
+                status: {course_id: 42, revision: 1, publication_state: unpublished, published_at: null}
+                data:
+                  title: null
+                  theory_program: null
+                  practice_program: null
+                  lecturer: null
+                  requirements: null
+                  format: null
+                  city_id: null
+                  tzid: null
+                  starts_at: null
+                  ends_at: null
+                  price_rub: null
+                  external_url: null
+                  direction_ids: []
+                  level_ids: []
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/organizer/courses/{id}:
+    get:
+      operationId: readDraft
+      summary: Прочитать свой черновик
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: Черновик и состояние публикации.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+              example:
+                status: {course_id: 42, revision: 3, publication_state: unpublished, published_at: null}
+                data:
+                  title: Современная эндодонтия
+                  theory_program: Диагностика и планирование лечения
+                  practice_program: null
+                  lecturer: Вымышленный лектор
+                  requirements: Базовая подготовка
+                  format: online
+                  city_id: null
+                  tzid: Europe/Moscow
+                  starts_at: '2027-02-20T10:00:00+03:00'
+                  ends_at: '2027-02-20T17:00:00+03:00'
+                  price_rub: '6500.00'
+                  external_url: https://пример.invalid/курс?src=%D0%B0
+                  direction_ids: [2]
+                  level_ids: [1]
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '500': {$ref: '#/components/responses/Internal'}
+    patch:
+      operationId: saveDraft
+      summary: Сохранить всю форму черновика
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      description: Кнопка «Сохранить» передаёт все поля формы вместе с ожидаемой ревизией. Пропуск любого поля
+        даёт 422. Явный null очищает скалярное поле, если оно допускает null. Для tzid значение null поручает серверу
+        определить пояс по правилам DraftPatch. Для направлений и уровней пустое значение — [], а null даёт 422.
+        Сохранение меняет лишь черновик. При 409 перечитайте карточку и разрешите конфликт перед повторной отправкой.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DraftPatch'}
+            examples:
+              online:
+                summary: Черновик онлайн-курса с исходной Unicode-ссылкой и поясом по умолчанию
+                value:
+                  expected_revision: 3
+                  title: Современная эндодонтия
+                  theory_program: Диагностика и планирование лечения
+                  practice_program: null
+                  lecturer: Вымышленный лектор
+                  requirements: Базовая подготовка
+                  format: online
+                  city_id: null
+                  tzid: null
+                  starts_at: '2027-02-20T10:00:00+03:00'
+                  ends_at: '2027-02-20T17:00:00+03:00'
+                  price_rub: '6500.00'
+                  external_url: https://пример.invalid/курс?src=%D0%B0
+                  direction_ids: [2]
+                  level_ids: [1]
+              incomplete:
+                summary: Повторное сохранение очного черновика с датами до выбора города
+                value:
+                  expected_revision: 2
+                  title: Вымышленный очный курс
+                  theory_program: null
+                  practice_program: null
+                  lecturer: null
+                  requirements: null
+                  format: offline
+                  city_id: null
+                  tzid: null
+                  starts_at: '2027-02-20T07:00:00Z'
+                  ends_at: '2027-02-20T14:00:00Z'
+                  price_rub: null
+                  external_url: null
+                  direction_ids: []
+                  level_ids: []
+      responses:
+        '200':
+          description: Сохранённая форма и её новая ревизия.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Draft'}
+              example:
+                status: {course_id: 42, revision: 4, publication_state: unpublished, published_at: null}
+                data:
+                  title: Современная эндодонтия
+                  theory_program: Диагностика и планирование лечения
+                  practice_program: null
+                  lecturer: Вымышленный лектор
+                  requirements: Базовая подготовка
+                  format: online
+                  city_id: null
+                  tzid: Europe/Moscow
+                  starts_at: '2027-02-20T10:00:00+03:00'
+                  ends_at: '2027-02-20T17:00:00+03:00'
+                  price_rub: '6500.00'
+                  external_url: https://пример.invalid/курс?src=%D0%B0
+                  direction_ids: [2]
+                  level_ids: [1]
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/organizer/courses/{id}/publish:
+    post:
+      operationId: publishDraft
+      summary: Опубликовать актуальный черновик
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpectedRevision'}
+            example: {expected_revision: 3}
+      description: Снимок создаётся атомарно из проверенной формы. Теория, направление и уровень обязательны.
+        Практика может быть null. При отказе предыдущий снимок сохраняется.
+      responses:
+        '200':
+          description: Состояние после операции.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourseStatus'}
+              example:
+                course_id: 42
+                revision: 4
+                publication_state: published
+                published_at: '2026-12-18T09:00:00Z'
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/publishDraft409'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/organizer/courses/{id}/unpublish:
+    post:
+      operationId: unpublishOwnCourse
+      summary: Снять свою карточку с публикации
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpectedRevision'}
+            example: {expected_revision: 3}
+      description: Снятие сразу скрывает карточку из каталога и по прямой ссылке.
+      responses:
+        '200':
+          description: Состояние после операции.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CourseStatus'}
+              example:
+                course_id: 42
+                revision: 4
+                publication_state: unpublished
+                published_at: '2026-12-18T09:00:00Z'
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/organizers:
+    get:
+      operationId: listOrganizerAccounts
+      summary: Найти кабинет организатора
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      description: Укажите ID кабинета или точный логин. Логин сопоставляется без учёта регистра и крайних пробелов. Если заданы оба параметра, применяются оба.
+      parameters:
+      - in: query
+        name: organizer_id
+        description: Точный ID кабинета.
+        schema: {$ref: '#/components/schemas/Id'}
+      - in: query
+        name: login
+        description: Точный логин, включая сохранённые логины длиннее 256 символов.
+        schema: {$ref: '#/components/schemas/ExactOrganizerLogin'}
+      - in: query
+        name: limit
+        description: Максимальное число записей.
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      - in: query
+        name: cursor
+        description: Продолжение выборки с теми же параметрами.
+        schema: {$ref: '#/components/schemas/AdminCursor'}
+      responses:
+        '200':
+          description: Минимальные сведения о кабинетах.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizerPage'}
+              example:
+                items:
+                - organizer_id: 11
+                  name: Вымышленный учебный центр
+                  kind: training_center
+                  login: demo-center
+                  enabled: true
+                next_cursor: null
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '500': {$ref: '#/components/responses/Internal'}
+    post:
+      operationId: createOrganizerAccount
+      summary: Создать кабинет организатора и его аккаунт
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      requestBody:
+        required: true
+        description: Тело запроса в JSON размером до 64 КиБ.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrganizerCreate'}
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      responses:
+        '201':
+          description: Кабинет создан.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizerAccount'}
+              example:
+                organizer_id: 11
+                name: Вымышленный учебный центр
+                kind: training_center
+                login: demo-center
+                enabled: true
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/DuplicateLogin'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/organizers/{id}/password:
+    patch:
+      operationId: changeOrganizerPassword
+      summary: Сменить пароль организатора
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        description: Тело запроса в JSON размером до 64 КиБ.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PasswordChange'}
+      responses:
+        '204': {description: 'Пароль сменён, все сеансы организатора отозваны.'}
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/organizers/{id}/access:
+    patch:
+      operationId: setOrganizerAccess
+      summary: Отключить или вернуть доступ
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      description: Отключение отзывает все сеансы и скрывает публикации одной транзакцией. После возврата доступа
+        организатор публикует карточки повторно.
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        description: Тело запроса в JSON размером до 64 КиБ.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccessChange'}
+            example: {enabled: false}
+      responses:
+        '200':
+          description: Состояние кабинета после операции.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrganizerAccount'}
+              example:
+                organizer_id: 11
+                name: Вымышленный учебный центр
+                kind: training_center
+                login: demo-center
+                enabled: false
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/courses:
+    get:
+      operationId: listModerationCourses
+      summary: Найти карточку для модерации
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      description: Укажите ID карточки или кабинета. Если заданы оба параметра, применяются оба. Возвращаются идентификаторы, ревизия и состояние публикации.
+      parameters:
+      - in: query
+        name: course_id
+        description: Точный ID карточки.
+        schema: {$ref: '#/components/schemas/Id'}
+      - in: query
+        name: organizer_id
+        description: Точный ID кабинета.
+        schema: {$ref: '#/components/schemas/Id'}
+      - in: query
+        name: limit
+        description: Максимальное число записей.
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      - in: query
+        name: cursor
+        description: Продолжение выборки с теми же параметрами.
+        schema: {$ref: '#/components/schemas/AdminCursor'}
+      responses:
+        '200':
+          description: Только сведения, необходимые для выбора карточки.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModerationPage'}
+              example:
+                items:
+                - {course_id: 42, organizer_id: 11, revision: 3, publication_state: unpublished}
+                next_cursor: null
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/courses/{id}/block:
+    post:
+      operationId: blockCourse
+      summary: Снять публикацию и заблокировать повторную
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        description: Тело запроса в JSON размером до 64 КиБ.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpectedRevision'}
+            example: {expected_revision: 3}
+      description: Переводит карточку в blocked. Уже заблокированная карточка сохраняет состояние и ревизию.
+      responses:
+        '200':
+          description: Состояние после модерации.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModerationCourse'}
+              example: {course_id: 42, organizer_id: 11, revision: 4, publication_state: blocked}
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/courses/{id}/permit-publication:
+    post:
+      operationId: permitPublication
+      summary: Разрешить повторную публикацию
+      tags: [Администратор]
+      x-access: admin
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        description: Тело запроса в JSON размером до 64 КиБ.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpectedRevision'}
+            example: {expected_revision: 3}
+      description: Переводит blocked в unpublished. Карточка в другом состоянии сохраняет состояние и ревизию.
+        Для новой публикации требуется действие организатора.
+      responses:
+        '200':
+          description: Состояние после модерации.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModerationCourse'}
+              example: {course_id: 42, organizer_id: 11, revision: 4, publication_state: unpublished}
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '413': {$ref: '#/components/responses/LoginTooLarge'}
+        '415': {$ref: '#/components/responses/LoginRequiresJson'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '500': {$ref: '#/components/responses/Internal'}
+components:
+  securitySchemes:
+    SessionCookie: {type: apiKey, in: cookie, name: __Host-dentcourse_session}
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      description: Настроенный HTTPS origin интерфейса.
+      schema: {type: string}
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Отдельный токен из данных текущего сеанса.
+      schema: {type: string, pattern: '^[0-9a-f]{64}$'}
+  headers:
+    SessionCookie:
+      description: Cookie с HttpOnly, Secure, SameSite=Lax и Path=/.
+      schema: {type: string}
+  schemas:
+    Id:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+      description: В JSON передаётся целым числом. В URL используется десятичная запись.
+      examples: [42]
+    Revision:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+      description: Ожидаемая или текущая ревизия карточки.
+    CourseFormat:
+      type: string
+      enum: [offline, online]
+    OffsetDateTime:
+      type: string
+      format: date-time
+      pattern: (Z|[+-][0-9]{2}:[0-9]{2})$
+      description: Дата и время RFC 3339 с явным числовым смещением или Z. Пояс отображения публичных дат указан
+        в display_tzid. Исходный именованный пояс берётся из source_tzid публичной карточки или tzid черновика.
+        У неполного черновика tzid может быть null даже при заполненных датах.
+      examples: ['2027-02-20T10:00:00+03:00']
+    TimeZone:
+      type: string
+      description: Имя часового пояса IANA.
+      examples: [Europe/Moscow]
+    Rubles:
+      type: string
+      pattern: ^[0-9]{1,10}(\.[0-9]{1,2})?$
+      description: От 0 до 9999999999.99 рубля. В ответах две цифры после точки.
+      examples: ['6500.00']
+    CatalogRubles:
+      type: string
+      pattern: '^[0-9]{1,10}\.[0-9]{2}$'
+      description: Точная цена в рублях с двумя цифрами после точки.
+    ExternalUrl:
+      type: string
+      pattern: ^[hH][tT][tT][pP][sS]?://
+      description: Ссылка HTTP или HTTPS с поддержкой Unicode в домене и пути. Сервер проверяет её синтаксис
+        при сохранении и публикации. Публичная карточка возвращает исходную строку организатора в точности,
+        включая регистр, Unicode и написание percent-escape.
+      examples: ['https://пример.invalid/курс?src=%D0%B0']
+    Cursor:
+      type: string
+      minLength: 1
+      description: Непрозрачная строка. Передавайте полученное значение без изменений с теми же фильтрами.
+    CatalogCursor:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: Непрозрачная строка. Передавайте полученное значение без изменений с теми же фильтрами.
+    LiveStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, const: live}
+    ReadyStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, const: ready}
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+    ReferenceValue:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+    CitySummary:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+    FilterCity:
+      type: object
+      additionalProperties: false
+      required: [id, name, tzid]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        tzid: {$ref: '#/components/schemas/TimeZone'}
+    FilterOptions:
+      type: object
+      additionalProperties: false
+      required: [directions, levels, formats, cities]
+      properties:
+        directions:
+          type: array
+          items: {$ref: '#/components/schemas/ReferenceValue'}
+        levels:
+          type: array
+          items: {$ref: '#/components/schemas/ReferenceValue'}
+        formats:
+          type: array
+          items: {$ref: '#/components/schemas/CourseFormat'}
+        cities:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCity'}
+    CatalogSummary:
+      type: object
+      additionalProperties: false
+      required: [course_id, title, levels, price_rub, starts_at, ends_at, source_tzid, display_tzid, format,
+        city]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        title: {type: string}
+        levels:
+          type: array
+          items: {type: string}
+        price_rub: {$ref: '#/components/schemas/CatalogRubles'}
+        starts_at: {$ref: '#/components/schemas/OffsetDateTime'}
+        ends_at: {$ref: '#/components/schemas/OffsetDateTime'}
+        source_tzid: {$ref: '#/components/schemas/TimeZone'}
+        display_tzid:
+          $ref: '#/components/schemas/TimeZone'
+          description: Пояс фактического отображения. UTC используется, если перевод в запрошенный пояс вышел бы за поддерживаемый диапазон или потребовал бы смещения с секундами.
+        format: {$ref: '#/components/schemas/CourseFormat'}
+        city:
+          anyOf:
+          - {$ref: '#/components/schemas/CitySummary'}
+          - {type: 'null'}
+    CatalogPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/CatalogSummary'}
+        next_cursor:
+          anyOf:
+          - {$ref: '#/components/schemas/CatalogCursor'}
+          - {type: 'null'}
+    PublicCourse:
+      type: object
+      additionalProperties: false
+      required: [course_id, title, levels, price_rub, starts_at, ends_at, source_tzid, display_tzid, format,
+        city, directions, theory_program, practice_program, lecturer, requirements, external_url]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        title: {type: string}
+        levels:
+          type: array
+          items: {type: string}
+        price_rub: {$ref: '#/components/schemas/CatalogRubles'}
+        starts_at: {$ref: '#/components/schemas/OffsetDateTime'}
+        ends_at: {$ref: '#/components/schemas/OffsetDateTime'}
+        source_tzid: {$ref: '#/components/schemas/TimeZone'}
+        display_tzid:
+          $ref: '#/components/schemas/TimeZone'
+          description: Пояс фактического отображения. UTC используется, если перевод в запрошенный пояс вышел бы за поддерживаемый диапазон или потребовал бы смещения с секундами.
+        format: {$ref: '#/components/schemas/CourseFormat'}
+        city:
+          anyOf:
+          - {$ref: '#/components/schemas/CitySummary'}
+          - {type: 'null'}
+        directions:
+          type: array
+          items: {type: string}
+        theory_program: {type: string}
+        practice_program:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        lecturer: {type: string}
+        requirements: {type: string}
+        external_url: {$ref: '#/components/schemas/ExternalUrl'}
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login: {type: string, pattern: '^[^\x00]*$'}
+        password: {type: string, format: password, writeOnly: true}
+    BrowserSession:
+      type: object
+      additionalProperties: false
+      required: [role, organizer_id, csrf_token]
+      properties:
+        role:
+          type: string
+          enum: [organizer, admin]
+        organizer_id:
+          anyOf:
+          - {$ref: '#/components/schemas/Id'}
+          - {type: 'null'}
+        csrf_token: {type: string, pattern: '^[0-9a-f]{64}$'}
+    CourseStatus:
+      type: object
+      additionalProperties: false
+      required: [course_id, revision, publication_state, published_at]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        publication_state:
+          type: string
+          enum: [unpublished, published, blocked]
+        published_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+    OwnCourseSummary:
+      type: object
+      additionalProperties: false
+      required: [course_id, revision, publication_state, published_at, title]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        publication_state:
+          type: string
+          enum: [unpublished, published, blocked]
+        published_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+        title:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+    OwnCourseList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/OwnCourseSummary'}
+    DraftData:
+      type: object
+      additionalProperties: false
+      required: [title, theory_program, practice_program, lecturer, requirements, format, city_id, tzid, starts_at,
+        ends_at, price_rub, external_url, direction_ids, level_ids]
+      properties:
+        title:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        theory_program:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        practice_program:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        lecturer:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        requirements:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        format:
+          anyOf:
+          - {$ref: '#/components/schemas/CourseFormat'}
+          - {type: 'null'}
+        city_id:
+          anyOf:
+          - {$ref: '#/components/schemas/Id'}
+          - {type: 'null'}
+        tzid:
+          anyOf:
+          - {$ref: '#/components/schemas/TimeZone'}
+          - {type: 'null'}
+        starts_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+        ends_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+        price_rub:
+          anyOf:
+          - {$ref: '#/components/schemas/Rubles'}
+          - {type: 'null'}
+        external_url:
+          anyOf:
+          - {$ref: '#/components/schemas/ExternalUrl'}
+          - {type: 'null'}
+        direction_ids:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+          uniqueItems: true
+        level_ids:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+          uniqueItems: true
+      description: Часовой пояс черновика хранится отдельно от времени начала и конца. Для неполного черновика
+        с неизвестным исходным поясом сервер возвращает tzid null и сохранённые моменты в UTC с суффиксом Z.
+        Эти поля можно отправить в следующем PATCH вместе с остальными полями формы и текущей ревизией.
+    Draft:
+      type: object
+      additionalProperties: false
+      required: [status, data]
+      properties:
+        status: {$ref: '#/components/schemas/CourseStatus'}
+        data: {$ref: '#/components/schemas/DraftData'}
+    DraftPatch:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, title, theory_program, practice_program, lecturer, requirements, format,
+        city_id, tzid, starts_at, ends_at, price_rub, external_url, direction_ids, level_ids]
+      properties:
+        expected_revision: {$ref: '#/components/schemas/Revision'}
+        title:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        theory_program:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        practice_program:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        lecturer:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        requirements:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        format:
+          anyOf:
+          - {$ref: '#/components/schemas/CourseFormat'}
+          - {type: 'null'}
+        city_id:
+          anyOf:
+          - {$ref: '#/components/schemas/Id'}
+          - {type: 'null'}
+        tzid:
+          anyOf:
+          - {$ref: '#/components/schemas/TimeZone'}
+          - {type: 'null'}
+        starts_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+        ends_at:
+          anyOf:
+          - {$ref: '#/components/schemas/OffsetDateTime'}
+          - {type: 'null'}
+        price_rub:
+          anyOf:
+          - {$ref: '#/components/schemas/Rubles'}
+          - {type: 'null'}
+        external_url:
+          anyOf:
+          - {$ref: '#/components/schemas/ExternalUrl'}
+          - {type: 'null'}
+        direction_ids:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+          uniqueItems: true
+        level_ids:
+          type: array
+          items: {$ref: '#/components/schemas/Id'}
+          uniqueItems: true
+      description: |-
+        Ненулевые starts_at и ends_at задают моменты времени с числовым смещением или суффиксом Z.
+        Исходный именованный пояс выбирается отдельно в следующем порядке.
+
+        1. При выбранном городе сервер берёт пояс из справочника, даже если tzid прислан со значением null или с другим поясом. Для онлайн-формата city_id должен быть null.
+        2. Для офлайн-черновика без города исходный пояс остаётся неизвестным, а в ответе tzid равен null.
+        3. Для онлайн-курса сервер использует переданный именованный пояс IANA. При tzid null применяется Europe/Moscow.
+        4. Если формат и город ещё не выбраны, сервер использует переданный именованный пояс или оставляет его неизвестным при tzid null.
+
+        Если пояс неизвестен, даты с явным смещением всё равно можно сохранить. При повторном сохранении полной формы можно передать tzid null и возвращённые сервером даты в UTC. Публикация требует исходного именованного пояса, а для очного курса также выбранного города.
+    ExpectedRevision:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision: {$ref: '#/components/schemas/Revision'}
+    OrganizerText:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: '^[^\x00]*[^\s\x00][^\x00]*$'
+    ExactOrganizerLogin:
+      type: string
+      minLength: 1
+      pattern: '^[^\x00]*[^\s\x00][^\x00]*$'
+    AdminCursor:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{12}$'
+    OrganizerCreate:
+      type: object
+      additionalProperties: false
+      required: [name, kind, login, password]
+      properties:
+        name: {$ref: '#/components/schemas/OrganizerText'}
+        kind:
+          type: string
+          enum: [lecturer, training_center]
+        login: {$ref: '#/components/schemas/OrganizerText'}
+        password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+    OrganizerAccount:
+      type: object
+      additionalProperties: false
+      required: [organizer_id, name, kind, login, enabled]
+      properties:
+        organizer_id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        kind:
+          type: string
+          enum: [lecturer, training_center]
+        login: {type: string}
+        enabled: {type: boolean}
+    OrganizerPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/OrganizerAccount'}
+        next_cursor:
+          anyOf:
+          - {$ref: '#/components/schemas/AdminCursor'}
+          - {type: 'null'}
+    PasswordChange:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+    AccessChange:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+    ModerationCourse:
+      type: object
+      additionalProperties: false
+      required: [course_id, revision, publication_state, organizer_id]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        publication_state:
+          type: string
+          enum: [unpublished, published, blocked]
+        organizer_id: {$ref: '#/components/schemas/Id'}
+    ModerationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/ModerationCourse'}
+        next_cursor:
+          anyOf:
+          - {$ref: '#/components/schemas/AdminCursor'}
+          - {type: 'null'}
+  responses:
+    Invalid:
+      description: Проверьте данные запроса.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: validation_error, message: Проверьте данные запроса.}
+    LoginRequired:
+      description: Войдите в кабинет.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: authentication_required, message: Войдите в кабинет.}
+    Credentials:
+      description: Не удалось войти с указанными данными.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: invalid_credentials, message: Не удалось войти с указанными данными.}
+    OriginDenied:
+      description: Источник запроса не разрешён.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: origin_forbidden, message: Источник запроса не разрешён.}
+    BrowserWriteDenied:
+      description: Источник запроса или CSRF-токен отклонён.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            origin_forbidden:
+              value:
+                error: {code: origin_forbidden, message: Источник запроса не разрешён.}
+            csrf_invalid:
+              value:
+                error: {code: csrf_invalid, message: Не удалось подтвердить запрос.}
+    ProtectedWriteDenied:
+      description: Нет права на операцию, источник запроса или CSRF-токен отклонён.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            forbidden:
+              value:
+                error: {code: forbidden, message: Недостаточно прав для операции.}
+            origin_forbidden:
+              value:
+                error: {code: origin_forbidden, message: Источник запроса не разрешён.}
+            csrf_invalid:
+              value:
+                error: {code: csrf_invalid, message: Не удалось подтвердить запрос.}
+    LoginTooLarge:
+      description: Запрос превышает допустимый размер.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: request_too_large, message: Запрос превышает допустимый размер.}
+    LoginRequiresJson:
+      description: Отправьте запрос в формате JSON.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: unsupported_media_type, message: Отправьте запрос в формате JSON.}
+    Forbidden:
+      description: Недостаточно прав для операции.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: forbidden, message: Недостаточно прав для операции.}
+    Hidden:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: not_found, message: Ресурс не найден.}
+    RevisionConflict:
+      description: Карточка изменилась. Откройте актуальную версию.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: revision_conflict, message: Карточка изменилась. Откройте актуальную версию.}
+    DuplicateLogin:
+      description: Логин уже используется.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: duplicate_login, message: Логин уже используется.}
+    Blocked:
+      description: Для публикации нужно разрешение администратора.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: publication_blocked, message: Для публикации нужно разрешение администратора.}
+    RateLimit:
+      description: Попробуйте войти позже.
+      headers:
+        Retry-After:
+          description: Число секунд до следующей доступной попытки.
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: rate_limited, message: Попробуйте войти позже.}
+    Unavailable:
+      description: База данных временно недоступна.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          example:
+            error: {code: database_unavailable, message: База данных временно недоступна.}
+    AuthUnavailable:
+      description: Сервис временно недоступен.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            database_unavailable:
+              value:
+                error: {code: database_unavailable, message: База данных временно недоступна.}
+            auth_unavailable:
+              value:
+                error: {code: auth_unavailable, message: Вход временно недоступен.}
+    Internal:
+      description: Внутренняя ошибка сервиса.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            general:
+              value:
+                error: {code: internal_error, message: Ошибка обработки запроса.}
+            database:
+              value:
+                error: {code: database_error, message: Ошибка обработки данных.}
+    publishDraft409:
+      description: Операция отклонена.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+          examples:
+            RevisionConflict:
+              value:
+                error: {code: revision_conflict, message: Карточка изменилась. Откройте актуальную версию.}
+            Blocked:
+              value:
+                error: {code: publication_blocked, message: Для публикации нужно разрешение администратора.}

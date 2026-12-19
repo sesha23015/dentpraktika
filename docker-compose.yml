@@ -1,0 +1,70 @@
+version: "3.8"
+
+services:
+  # PostgreSQL во внутренней сети. Порт 5432 не публикуется: внешний доступ к БД закрыт.
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dentcourse}
+      POSTGRES_USER: ${POSTGRES_USER:-dentcourse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - dentcourse-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dentcourse} -d ${POSTGRES_DB:-dentcourse}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  # Приложение FastAPI: перед стартом применяются миграции Alembic (docker-entrypoint.py).
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-dentcourse}:${POSTGRES_PASSWORD:-}@db:5432/${POSTGRES_DB:-dentcourse}}
+      DENTCOURSE_AUTH_ORIGIN: ${DENTCOURSE_AUTH_ORIGIN:-https://courses.example.invalid}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - dentcourse-net
+    healthcheck:
+      test:
+        - "CMD"
+        - "python3"
+        - "-c"
+        - "import urllib.request, sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  # Nginx: приём HTTPS на одном домене, прокси /api к FastAPI, статика под /.
+  # Доступен на хосте через порт 443; PostgreSQL извне недоступен.
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:443:443"
+    volumes:
+      - ./nginx/tls:/etc/nginx/tls:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - dentcourse-net
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  dentcourse-net:
+    # Внутренняя сеть: только compose-сервисы видят друг друга и базу.
+    internal: true
