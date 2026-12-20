@@ -473,7 +473,7 @@ class PilotAcceptanceHttpTests(PostgreSQLHttpTests):
         self.assert_log_is_safe()
 
     def test_moderation_block_permit_and_explicit_republish(self):
-        self.create_organizer(f"{self.marker}-owner")
+        account = self.create_organizer(f"{self.marker}-owner")
         organizer = self.login(f"{self.marker}-owner", self.organizer_password)
         published = self.create_and_publish(organizer)
         course_id = published["course_id"]
@@ -498,9 +498,11 @@ class PilotAcceptanceHttpTests(PostgreSQLHttpTests):
                 "organizer_id": owner_id,
                 "revision": revision,
                 "publication_state": "published",
+                "title": f"Вымышленный курс {self.marker}",
+                "organizer_name": account["name"],
             },
         )
-        self.assertEqual(set(items[course_id]), MODERATION_FIELDS)
+        self.assertEqual(set(items[course_id]), MODERATION_FIELDS | {"title", "organizer_name"})
 
         status, blocked, cookie = self.http(
             "POST",
