@@ -74,7 +74,7 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByText("Кабинет создан. Логин: " + organizer, { exact: true }).waitFor();
   await hold(5500);
   await page.getByRole("button", { name: "Выйти" }).click();
-  await page.getByRole("link", { name: "Вход для организаторов" }).waitFor();
+  await page.getByRole("link", { name: "Вход" }).waitFor();
 
   await signIn(page, organizer, organizerPassword);
   await page.getByRole("heading", { name: "Мои курсы" }).waitFor();
@@ -142,7 +142,7 @@ test("P1.2: администратор создаёт кабинет, орган
   assert.equal(privateCard.status(), 404);
   assert.ok(!(await privateCard.text()).includes(title));
   await page.getByRole("button", { name: "Выйти" }).click();
-  await page.getByRole("link", { name: "Вход для организаторов" }).waitFor();
+  await page.getByRole("link", { name: "Вход" }).waitFor();
 
   await signIn(page, organizer, organizerPassword);
   await page.goto(origin + "#edit/" + courseId);
@@ -188,12 +188,12 @@ test("Аналитика считает действия в каталоге и 
     await signIn(page, "demo-organizer", password);
     assert.equal((await page.request.get(report)).status(), 403);
     await page.getByRole("button", { name: "Выйти" }).click();
-    await page.getByRole("link", { name: "Вход для организаторов" }).waitFor();
+    await page.getByRole("link", { name: "Вход" }).waitFor();
 
     await signIn(page, "demo-admin", password);
     const before = await (await page.request.get(report)).json();
     await page.getByRole("button", { name: "Выйти" }).click();
-    await page.getByRole("link", { name: "Вход для организаторов" }).waitFor();
+    await page.getByRole("link", { name: "Вход" }).waitFor();
     await context.route("https://example.com/", route => route.fulfill({ body: "Organizer" }));
 
     const observe = async (event, act) => {
@@ -245,3 +245,35 @@ test("Аналитика считает действия в каталоге и 
       assert.equal(Number((await metric.innerText()).replace(/\s/g, "")), before[event] + 1);
     }
   });
+
+test("Учебная покупка предлагает регистрацию после выбора курса", { skip: Boolean(video), timeout: 40000 }, async t => {
+  const context = await browserFixture(t);
+  const page = await context.newPage();
+  await page.goto(origin + "#login");
+  await page.getByRole("heading", { name: "Вход", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Зарегистрироваться" }).count(), 0);
+  await page.getByRole("link", { name: "Каталог курсов", exact: true }).click();
+  await page.getByRole("link", { name: "Эндодонтия с нуля", exact: true }).click();
+  await page.getByRole("link", { name: "Купить курс", exact: true }).click();
+  await page.getByRole("heading", { name: "Создать учебный аккаунт" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: /Продолжить у организатора/ }).count(), 0);
+  const passwordForBuyer = randomUUID();
+  await page.getByLabel("Пароль для нового аккаунта").fill(passwordForBuyer);
+  await page.getByRole("checkbox", { name: "Даю согласие на обработку данных учебного аккаунта" }).check();
+  const registered = page.waitForResponse(response => response.url().endsWith("/auth/register"));
+  await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+  const result = await registered;
+  assert.equal(result.status(), 201);
+  const buyer = await result.json();
+  assert.equal(buyer.session.role, "buyer");
+  await page.getByRole("link", { name: /Продолжить у организатора/ }).waitFor();
+  assert.equal((await page.request.get("/api/v1/admin/analytics")).status(), 403);
+  assert.equal((await page.request.get("/api/v1/organizer/courses")).status(), 403);
+  await page.getByRole("button", { name: "Выйти", exact: true }).click();
+  await page.getByRole("link", { name: "Вход", exact: true }).click();
+  await page.getByLabel("Логин", { exact: true }).fill(buyer.login);
+  await page.getByLabel("Пароль", { exact: true }).fill(passwordForBuyer);
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.getByRole("button", { name: "Выйти", exact: true }).waitFor();
+  assert.equal((await (await page.request.get("/api/v1/auth/session")).json()).role, "buyer");
+});

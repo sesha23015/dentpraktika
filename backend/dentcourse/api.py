@@ -4,13 +4,14 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from copy import deepcopy
 import logging
+from secrets import token_hex
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Path, Query, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import (
@@ -53,7 +54,7 @@ from dentcourse.catalog_http import (
     decode_cursor,
 )
 from dentcourse.db import create_db_engine
-from dentcourse.http_models import ErrorDetails, ErrorResponse, UrlId
+from dentcourse.http_models import ErrorDetails, ErrorResponse, JsonId, UrlId
 from dentcourse.login_limits import RateLimited, limited_sign_in
 
 
@@ -589,6 +590,53 @@ def login(
         SESSION_COOKIE, token, max_age=SESSION_COOKIE_TTL, **SESSION_COOKIE_ATTRIBUTES
     )
     return session
+
+
+class BuyerRegistration(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    course_id: JsonId
+    password: str = Field(min_length=12, max_length=128, pattern=r"^[^\x00]+$")
+    consent: StrictBool
+    consent_version: Literal["demo-v1"]
+
+
+class RegisteredBuyer(BaseModel):
+    login: str
+    session: BrowserSession
+
+
+async def buyer_registration(request: Request) -> BuyerRegistration:
+    require_origin(request)
+    body = await read_json_body(request, BuyerRegistration, max_bytes=2048)
+    if not body.consent or not body.password.strip():
+        raise AuthError("validation_error")
+    return body
+
+
+@app.post("/api/v1/auth/register", tags=["auth"], operation_id="registerDemoBuyer", status_code=201,
+          responses={201: {"headers": {"Set-Cookie": _COOKIE_OPENAPI}},
+                     **_auth_responses("origin_forbidden", "request_too_large", "unsupported_media_type",
+                                       "validation_error", "rate_limited", "auth_unavailable")},
+          openapi_extra={"parameters": [_ORIGIN_PARAMETER], "requestBody": {"required": True, "content": {"application/json": {
+              "schema": BuyerRegistration.model_json_schema()}}}})
+def register_buyer(request: Request, response: Response,
+                   data: Annotated[BuyerRegistration, Depends(buyer_registration)]) -> RegisteredBuyer:
+    with transaction(request) as connection:
+        if catalog.get_course(connection, data.course_id) is None:
+            raise AuthError("validation_error")
+        connection.execute(text("SELECT pg_advisory_xact_lock(913517, 1)"))
+        registrations = connection.scalar(text("""
+            SELECT count(*) FROM accounts WHERE role = 'buyer'
+                AND created_at >= now() - interval '1 day'
+        """))
+        if registrations >= 50:
+            raise AuthError("rate_limited", {"Retry-After": "3600"})
+        login_name = "student-" + token_hex(8)
+        principal = access.create_demo_buyer(connection, login_name, data.password, data.consent_version)
+        token = access.sign_in(connection, login_name, data.password)
+    response.headers.update(_NO_CACHE)
+    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_COOKIE_TTL, **SESSION_COOKIE_ATTRIBUTES)
+    return RegisteredBuyer(login=login_name, session=browser_session(principal, token))
 
 
 @app.get(

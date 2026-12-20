@@ -13,7 +13,7 @@ const roles = [["training_center", "Учебный центр"], ["lecturer", "�
 const banner = () => box("form-feedback");
 const heading = (title, subtitle) => box("", el("h1", {}, title), subtitle ? el("p", {}, subtitle) : null);
 
-export function loginView({ api, setSession }) {
+export function loginView({ api, setSession, checkoutId }) {
   const form = el("form", { class: "panel stack" }, el("h2", {}, "Вход в кабинет"),
     field("Логин", input("login", "", { autocomplete: "username", required: true })),
     field("Пароль", input("password", "", { type: "password", autocomplete: "current-password", required: true })),
@@ -21,11 +21,11 @@ export function loginView({ api, setSession }) {
   handleForm(form, async data => {
     const session = await api("/auth/login", { method: "POST", body: Object.fromEntries(data) });
     setSession(session);
-    location.hash = route(session.role === "admin" ? "admin" : "cabinet");
+    location.hash = checkoutId ? route("buy", checkoutId)
+      : route({ admin: "admin", organizer: "cabinet", buyer: "catalog" }[session.role]);
   });
   return box("login",
-    box("login-side", el("h1", {}, "Вход для организаторов"),
-      el("p", {}, "Создавайте курсы, обновляйте программу и управляйте публикациями в каталоге.")), form);
+    box("login-side", el("h1", {}, checkoutId ? "Войдите для покупки" : "Вход")), form);
 }
 
 export async function organizerView({ api }) {

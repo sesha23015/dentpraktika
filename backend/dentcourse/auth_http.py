@@ -103,7 +103,7 @@ class LoginCredentials(BaseModel):
 class BrowserSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role: Literal["admin", "organizer"]
+    role: Literal["admin", "organizer", "buyer"]
     organizer_id: JsonId | None
     csrf_token: str = Field(pattern="^[0-9a-f]{64}$")
 

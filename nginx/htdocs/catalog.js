@@ -1,6 +1,6 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
   dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
-import { recordEvent } from "./analytics.js?v=consent";
+import { recordEvent } from "./analytics.js?v=checkout";
 
 const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
@@ -132,21 +132,28 @@ export async function courseView({ api, id, params }) {
   });
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
   const copy = text => el("p", {}, text || "Не указано");
+  const [lecturerName, ...bio] = (course.lecturer || "").split("\n");
+  const portrait = { "Алина Морозова": "alina", "Максим Орлов": "maxim",
+    "Дарья Волкова": "daria", "Елена Орлова": "elena" }[lecturerName];
+  const fictional = bio.includes("Вымышленный лектор учебного каталога.");
   return [
     link("← К результатам поиска", catalogLink(params), "trail"),
     box("detail-hero", box("pills", [...course.directions, ...course.levels].map(label => pill(label, "light"))),
       el("h1", {}, course.title)),
     box("detail-grid", box("stack",
       box("panel body-copy", el("h2", {}, "Программа курса"), el("h3", {}, "Теоретическая часть"),
-        copy(course.theory_program), el("hr", { class: "rule" }), el("h3", {}, "Практическая часть"),
-        copy(course.practice_program)),
+        copy(course.theory_program), course.practice_program ? [el("hr", { class: "rule" }),
+          el("h3", {}, "Практическая часть"), copy(course.practice_program)] : null),
       box("panel body-copy", el("h2", {}, "Требования к участникам"), copy(course.requirements)),
-      box("panel body-copy", el("h2", {}, "Лектор"), copy(course.lecturer))),
+      box("panel body-copy", el("h2", {}, "Лектор"), fictional && portrait
+        ? box("lecturer-profile", el("div", { class: "lecturer-portrait portrait-" + portrait, "aria-hidden": "true" }),
+          box("stack", el("h3", {}, lecturerName), copy(bio.join("\n"))))
+        : copy(course.lecturer))),
       box("panel stack", el("h2", { class: "section-label" }, "Условия участия"),
         el("strong", { class: "cost" }, price(course.price_rub)),
-        el("p", { class: "muted" }, "Обязательные материалы включены"),
         el("dl", {}, detail("Даты", dateRange(course, true)), detail("Формат", formatName(course.format)),
           course.city ? detail("Город", course.city.name) : null),
-        organizerLink || message("Ссылка организатора недоступна.", true))),
+        organizerLink ? [link(Number(course.price_rub) === 0 ? "Записаться на курс" : "Купить курс", "#buy/" + id, "button"),
+          organizerLink] : message("Ссылка организатора недоступна.", true))),
   ];
 }

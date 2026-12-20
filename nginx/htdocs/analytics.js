@@ -1,6 +1,6 @@
 import { el, box, button } from "./ui.js";
 
-const preferenceKey = "dentpraktika.analytics.v1";
+const preferenceKey = "dentpraktika.analytics.v2";
 let preference = null;
 try {
   preference = window.localStorage.getItem(preferenceKey);
@@ -25,11 +25,12 @@ export function mountAnalyticsSettings(container) {
       ? el("section", { class: "panel consent-panel stack", "aria-labelledby": "consent-title" },
         el("h2", { id: "consent-title" }, "Аналитика каталога"),
         el("p", {}, "С вашего разрешения ДентПрактика считает поиски, открытия карточек и переходы к организаторам. В статистике хранятся дневные суммы. Поисковые фразы, данные аккаунта и аналитические cookies в счётчик не передаются."),
+        el("a", { href: "/privacy.html#analytics-consent" }, "Обработка данных и согласие на аналитику"),
         el("details", {}, el("summary", {}, "Какие данные нужны сайту"),
           el("p", {}, "Поисковая фраза передаётся серверу для подбора курсов. В кабинетах используются логин, хеш пароля на сервере и cookie сеанса. Выбор об аналитике хранится в этом браузере. Его можно изменить внизу страницы.")),
         box("actions", button("Разрешить аналитику", () => choose("allowed")),
           button("Отклонить аналитику", () => choose("denied"), "secondary")))
-      : box("consent-summary", el("span", {}, status), button("Настройки аналитики", () => {
+      : box("consent-summary", el("a", { href: "/privacy.html" }, "Обработка данных"), el("span", {}, status), button("Настройки аналитики", () => {
         render(true);
         container.querySelector("button").focus();
       }, "secondary")));

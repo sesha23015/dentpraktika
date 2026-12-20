@@ -55,7 +55,7 @@ class Account(Base):
         CheckConstraint("login ~ '[^[:space:]]'", name="login"),
         CheckConstraint(
             "(role = 'organizer' AND organizer_id IS NOT NULL) OR "
-            "(role = 'admin' AND organizer_id IS NULL)",
+            "(role IN ('admin', 'buyer') AND organizer_id IS NULL)",
             name="role_organizer",
         ),
         Index("ux_accounts_normalized_login", text("lower(btrim(login))"), unique=True),
@@ -68,6 +68,7 @@ class Account(Base):
     login: Mapped[str]
     password_hash: Mapped[str]
     role: Mapped[str]
+    consent_version: Mapped[str | None]
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

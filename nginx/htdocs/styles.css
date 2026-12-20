@@ -93,3 +93,11 @@
   .consent-panel p{max-width:76ch;color:var(--muted);font-size:14px}
   .consent-panel details p{padding:10px 0 0}
   .consent-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px}
+  .checkout-access,.checkout-action{margin-top:20px}
+  .checkout-access .login{margin:0;max-width:none}
+  .checkout-registration{max-width:560px}
+  .lecturer-profile{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px}
+  .lecturer-portrait{width:104px;height:104px;border-radius:16px;background:var(--mint) url("/lecturer-portraits.png") no-repeat;background-size:200% 200%}
+  .portrait-alina{background-position:left top}.portrait-maxim{background-position:right top}
+  .portrait-daria{background-position:left bottom}.portrait-elena{background-position:right bottom}
+  .lecturer-profile .stack{flex:1 1 220px;gap:6px}

@@ -55,7 +55,7 @@ organizers = Organizer.__table__
 sessions = Session.__table__
 _password_hasher = PasswordHasher.from_parameters(profiles.RFC_9106_LOW_MEMORY)
 _token_pattern = re.compile(r"[A-Za-z0-9_-]{43}")
-_idle_limits = {"organizer": timedelta(hours=1), "admin": timedelta(minutes=30)}
+_idle_limits = {"organizer": timedelta(hours=1), "admin": timedelta(minutes=30), "buyer": timedelta(hours=1)}
 SESSION_LIFETIME = timedelta(hours=8)
 
 
@@ -194,6 +194,7 @@ def _insert_account(
     password_hash: str,
     role: str,
     organizer_id: int | None = None,
+    consent_version: str | None = None,
 ) -> Principal:
     account_id = connection.scalar(
         pg_insert(accounts)
@@ -202,6 +203,7 @@ def _insert_account(
             password_hash=password_hash,
             role=role,
             organizer_id=organizer_id,
+            consent_version=consent_version,
         )
         .on_conflict_do_nothing(index_elements=[normalize_login(accounts.c.login)])
         .returning(accounts.c.id)
@@ -209,6 +211,11 @@ def _insert_account(
     if account_id is None:
         raise DuplicateLogin()
     return Principal(account_id, role, organizer_id)
+
+
+def create_demo_buyer(connection: Connection, login: str, password: str, consent_version: str) -> Principal:
+    return _insert_account(connection, login=login, password_hash=_hash_password(password),
+                           role="buyer", consent_version=consent_version)
 
 
 def create_admin(connection: Connection, login: str, password: str) -> Principal:

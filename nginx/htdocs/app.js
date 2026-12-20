@@ -1,12 +1,13 @@
 import { el, box, link, button, message } from "./ui.js";
-import { catalogView, courseView } from "./catalog.js?v=consent";
-import { loginView, organizerView, editorView, adminView } from "./cabinet.js";
-import { mountAnalyticsSettings, recordEvent } from "./analytics.js?v=consent";
+import { catalogView, courseView } from "./catalog.js?v=checkout";
+import { loginView, organizerView, editorView, adminView } from "./cabinet.js?v=checkout";
+import { checkoutView } from "./checkout.js";
+import { mountAnalyticsSettings, recordEvent } from "./analytics.js?v=checkout";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
 const views = { catalog: catalogView, course: courseView, login: loginView,
-  cabinet: organizerView, edit: editorView, admin: adminView };
+  cabinet: organizerView, edit: editorView, admin: adminView, buy: checkoutView };
 const permissions = { cabinet: "organizer", edit: "organizer", admin: "admin" };
 let session = null;
 let renderId = 0;
@@ -41,7 +42,7 @@ function setSession(value) {
   const items = [link("Каталог курсов", "#catalog", "home-label")];
   if (session) {
     const isAdmin = session.role === "admin";
-    items.push(link(isAdmin ? "Администрирование" : "Кабинет организатора", isAdmin ? "#admin" : "#cabinet"));
+    if (session.role !== "buyer") items.push(link(isAdmin ? "Администрирование" : "Кабинет организатора", isAdmin ? "#admin" : "#cabinet"));
     items.push(button("Выйти", async event => {
       const clicked = event.currentTarget;
       clicked.disabled = true;
@@ -56,7 +57,7 @@ function setSession(value) {
       }
     }, "secondary"));
   } else {
-    items.push(link("Вход для организаторов", "#login", "button secondary"));
+    items.push(link("Вход", "#login", "button secondary"));
   }
   navigation.replaceChildren(...items);
 }
@@ -66,19 +67,19 @@ async function render() {
   const [path, query] = location.hash.slice(1).split("?", 2);
   const [page = "catalog", rawId] = (path || "catalog").split("/");
   if (permissions[page] && permissions[page] !== session?.role) {
-    location.hash = session?.role === "admin" ? "#admin" : session ? "#cabinet" : "#login";
+    location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session?.role] || "#login";
     return;
   }
   if (page === "login" && session) {
-    location.hash = session.role === "admin" ? "#admin" : "#cabinet";
+    location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session.role];
     return;
   }
   const id = /^[1-9][0-9]*$/.test(rawId ?? "") ? rawId : null;
   main.setAttribute("aria-busy", "true");
   main.replaceChildren(el("p", { class: "muted", role: "status" }, "Загрузка…"));
   try {
-    if (!Object.hasOwn(views, page) || (["edit", "course"].includes(page) && !id)) throw new Error("Страница не найдена.");
-    const content = await views[page]({ api, id, params: new URLSearchParams(query), setSession });
+    if (!Object.hasOwn(views, page) || (["edit", "course", "buy"].includes(page) && !id)) throw new Error("Страница не найдена.");
+    const content = await views[page]({ api, id, params: new URLSearchParams(query), setSession, session });
     if (current !== renderId) return;
     main.replaceChildren(...[content].flat());
     if (page === "course") recordEvent("course_open");
