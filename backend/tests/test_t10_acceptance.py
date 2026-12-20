@@ -389,6 +389,15 @@ class PilotAcceptanceHttpTests(PostgreSQLHttpTests):
             session_body["organizer_id"], organizer_account["organizer_id"]
         )
 
+        lecturer_login = f"{self.marker}-lecturer"
+        lecturer_account = self.create_organizer(lecturer_login, kind="lecturer")
+        lecturer = self.login(lecturer_login, self.organizer_password)
+        lecturer_session = self.current_session_body(lecturer)
+        self.assertEqual(lecturer_session["role"], "organizer")
+        self.assertEqual(
+            lecturer_session["organizer_id"], lecturer_account["organizer_id"]
+        )
+
         unpublished = self.create_and_publish(organizer, publish=False)
         course_id = unpublished["course_id"]
         saved = unpublished["saved"]

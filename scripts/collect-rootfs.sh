@@ -107,7 +107,7 @@ for lib in \
 done
 cp -L /etc/nginx/mime.types "$STAGE_NGINX/etc/nginx/mime.types"
 cp "$NGINX/nginx.conf" "$STAGE_NGINX/etc/nginx/nginx.conf"
-cp "$NGINX/htdocs/index.html" "$STAGE_NGINX/usr/share/nginx/html/index.html"
+cp -R "$NGINX/htdocs/." "$STAGE_NGINX/usr/share/nginx/html/"
 cp "$NGINX/tls/cert.pem" "$STAGE_NGINX/etc/nginx/tls/cert.pem"
 cp "$NGINX/tls/key.pem" "$STAGE_NGINX/etc/nginx/tls/key.pem"
 chmod 600 "$STAGE_NGINX/etc/nginx/tls/key.pem"

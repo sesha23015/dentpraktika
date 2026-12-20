@@ -16,3 +16,5 @@ nginx/tls/
 test-results/
 playwright-report/
 *.dump
+AGENTS.md
+.codex

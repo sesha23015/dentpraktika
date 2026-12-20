@@ -34,8 +34,14 @@ export function choices(name, items, selected, title, placeholder) {
       el("label", {}, input(name, id, { type: "checkbox", checked: selected.includes(String(id)) }), label))));
 }
 
+function isRussianText(text) {
+  return typeof text === "string" && /\p{Script=Cyrillic}/u.test(text)
+    && !/(?!\p{Script=Cyrillic})\p{Letter}/u.test(text);
+}
+
 export function message(text, isError = false) {
-  return el("div", { class: "notice" + (isError ? " error" : ""), role: isError ? "alert" : "status" }, text);
+  const content = isError && !isRussianText(text) ? "Не удалось выполнить действие. Повторите попытку." : text;
+  return el("div", { class: "notice" + (isError ? " error" : ""), role: isError ? "alert" : "status" }, content);
 }
 
 export function handleForm(form, handler) {
@@ -74,6 +80,56 @@ export const price = value => Number(value) === 0 ? "Бесплатно" : money
 export const formats = [["offline", "Очно"], ["online", "Онлайн"]];
 export const formatName = value => formats.find(([id]) => id === value)?.[1] ?? "Формат не указан";
 export const options = items => items.map(({ id, name }) => [id, name]);
+export const directionName = name => name === "Зуботехника и CAD/CAM"
+  ? "Зуботехника, автоматизированное проектирование и изготовление" : name;
+
+const dateInputFormat = "ДД.ММ.ГГГГ";
+const dateTimeInputFormat = dateInputFormat + " ЧЧ:ММ";
+
+export function dateInputValue(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2})(?::(\d{2}))?)?$/.exec(value ?? "");
+  if (!match) return "";
+  const [, year, month, day, time, seconds] = match;
+  return day + "." + month + "." + year + (time ? " " + time + (seconds && seconds !== "00" ? ":" + seconds : "") : "");
+}
+
+export function dateField(label, name, value, withTime = false) {
+  const example = withTime ? dateTimeInputFormat : dateInputFormat;
+  return field(label, input(name, dateInputValue(value), { placeholder: example }), "Формат: " + example);
+}
+
+export function parseDateInput(value, withTime = false) {
+  if (!value) return null;
+  const match = /^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?$/.exec(value);
+  if (match) {
+    const [, day, month, year, time] = match;
+    value = year + "-" + month + "-" + day + (time ? "T" + time : "");
+  }
+  const format = withTime ? /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/ : /^\d{4}-\d{2}-\d{2}$/;
+  if (format.test(value) && !value.startsWith("0000")) {
+    const date = new Date(withTime ? value + "Z" : value);
+    if (Number.isFinite(date.getTime()) && date.toISOString().startsWith(value)) return value;
+  }
+  throw new Error(withTime ? "Введите дату и время в формате " + dateTimeInputFormat + "."
+    : "Введите дату в формате " + dateInputFormat + ".");
+}
+
+export function timeZoneLabel(timeZone) {
+  if (timeZone === "Europe/Moscow") return "Москва";
+  try {
+    const name = timeZoneName => new Intl.DateTimeFormat("ru-RU", { timeZone, timeZoneName })
+      .formatToParts().find(part => part.type === "timeZoneName")?.value;
+    const short = name("shortGeneric");
+    if (isRussianText(short)) return short;
+    const long = name("long");
+    if (isRussianText(long)) return long;
+    const offset = name("longOffset")?.match(/[+−-]\d{2}:\d{2}$/u)?.[0];
+    if (offset) return "Смещение от всемирного времени " + offset;
+  } catch {
+    // An older browser may lack this time zone or these formatting options.
+  }
+  return "Часовой пояс без названия";
+}
 
 export function dateRange(course, withTime = false) {
   const { starts_at, ends_at, display_tzid } = course;
@@ -83,7 +139,7 @@ export function dateRange(course, withTime = false) {
   const end = new Date(ends_at);
   if (!withTime) return fmt.formatRange(start, end);
   const clock = new Intl.DateTimeFormat("ru-RU", { ...time.resolvedOptions(), timeZone: zone });
-  return fmt.format(start) + ", " + clock.format(start) + " — " + fmt.format(end) + ", " + clock.format(end) + " (" + zone + ")";
+  return fmt.format(start) + ", " + clock.format(start) + " — " + fmt.format(end) + ", " + clock.format(end) + " (" + timeZoneLabel(zone) + ")";
 }
 
 export function courseTime(value, zone, previous) {

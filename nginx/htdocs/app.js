@@ -1,11 +1,11 @@
-import { el, box, link, button, message } from "./ui.js";
-import { catalogView, courseView } from "./catalog.js?v=entry";
-import { loginView, registrationView, organizerView, editorView, adminView } from "./cabinet.js?v=moderation";
+import { el, box, link, button, message } from "./ui.js?v=russian";
+import { catalogView, courseView } from "./catalog.js?v=russian";
+import { loginView, organizerView, editorView, adminView } from "./cabinet.js?v=russian";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
 const views = { catalog: catalogView, course: courseView, login: loginView,
-  register: registrationView, cabinet: organizerView, edit: editorView, admin: adminView };
+  cabinet: organizerView, edit: editorView, admin: adminView };
 const permissions = { cabinet: "organizer", edit: "organizer", admin: "admin" };
 let session = null;
 let renderId = 0;
@@ -68,7 +68,7 @@ async function render() {
     location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session?.role] || "#login";
     return;
   }
-  if ((page === "login" || page === "register") && session) {
+  if (page === "login" && session) {
     location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session.role];
     return;
   }
@@ -98,6 +98,10 @@ async function render() {
 
 setSession(null);
 setSession(await api("/auth/session").catch(() => null));
+document.addEventListener("invalid", ({ target }) => {
+  target.setCustomValidity(target.validity.valueMissing ? "Заполните это поле." : "Проверьте значение в этом поле.");
+}, true);
+document.addEventListener("input", ({ target }) => target.setCustomValidity?.(""));
 window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
   render();

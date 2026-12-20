@@ -1,5 +1,6 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
-  dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
+  dateRange, timeZoneLabel, formatName, formats, externalLink, options, handleForm,
+  dateField, dateInputValue, parseDateInput, directionName } from "./ui.js?v=russian";
 
 const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
@@ -31,12 +32,12 @@ function card(course, params) {
 function applied(params, filters) {
   const labels = {
     search: value => "Поиск · " + value,
-    direction_ids: value => filters.directions.find(option => String(option.id) === value)?.name,
+    direction_ids: value => directionName(filters.directions.find(option => String(option.id) === value)?.name),
     level_ids: value => filters.levels.find(option => String(option.id) === value)?.name,
     city_id: value => filters.cities.find(option => String(option.id) === value)?.name,
     format: formatName,
-    date_from: value => "С " + value,
-    date_to: value => "По " + value,
+    date_from: value => "С " + (dateInputValue(value) || value),
+    date_to: value => "По " + (dateInputValue(value) || value),
     min_price_rub: value => "Цена от " + value + " ₽",
     max_price_rub: value => "Цена до " + value + " ₽",
   };
@@ -63,25 +64,26 @@ export async function catalogView({ api, params }) {
     for (const name of fields) {
       for (const raw of data.getAll(name)) {
         const value = raw.trim();
-        if (value) query.append(name, value);
+        if (value) query.append(name, name === "date_from" || name === "date_to" ? parseDateInput(value) : value);
       }
     }
     location.hash = catalogLink(query);
   };
+  const directions = filters.directions.map(item => ({ ...item, name: directionName(item.name) }));
   const filterForm = el("form", { id: "filters", class: "panel filter stack" },
     box("filter-head", el("h2", {}, "Фильтры"), link("Сбросить", "#catalog", "link-button")),
-    choices("direction_ids", filters.directions, params.getAll("direction_ids"), "Направления", "все"),
+    choices("direction_ids", directions, params.getAll("direction_ids"), "Направления", "все"),
     choices("level_ids", filters.levels, params.getAll("level_ids"), "Уровни подготовки", "все"),
     box("pair",
       field("Цена от, ₽", input("min_price_rub", params.get("min_price_rub"), { type: "number", min: 0, step: ".01" })),
       field("Цена до, ₽", input("max_price_rub", params.get("max_price_rub"), { type: "number", min: 0, step: ".01" }))),
     box("pair",
-      field("Дата с", input("date_from", params.get("date_from"), { type: "date" })),
-      field("Дата по", input("date_to", params.get("date_to"), { type: "date" }))),
+      dateField("Дата с", "date_from", params.get("date_from")),
+      dateField("Дата по", "date_to", params.get("date_to"))),
     field("Формат", select("format", formats, params.get("format"), "Любой формат")),
     field("Город", select("city_id", options(filters.cities), params.get("city_id"), "Любой город"),
       "Подходящие онлайн-курсы также появятся в выдаче."),
-    button("Применить фильтры"));
+    box("form-feedback"), button("Применить фильтры"));
   handleForm(filterForm, go);
 
   const search = box("panel search", input("search", params.get("search"), { form: "filters", type: "search",
@@ -126,6 +128,9 @@ export async function courseView({ api, id, params }) {
   const organizerLink = externalLink(course.external_url);
   if (organizerLink) organizerLink.textContent = Number(course.price_rub) === 0 ? "Записаться на курс" : "Купить курс";
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
+  const timeZone = course.display_tzid || "Europe/Moscow";
+  const schedule = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeStyle: "short", timeZone });
+  const dateTime = value => el("time", { datetime: value }, schedule.format(new Date(value)));
   const copy = text => el("p", {}, text || "Не указано");
   const [lecturerName, ...bio] = (course.lecturer || "").split("\n");
   const portrait = { "Алина Морозова": "alina", "Максим Орлов": "maxim",
@@ -133,7 +138,7 @@ export async function courseView({ api, id, params }) {
   const fictional = bio.includes("Вымышленный лектор учебного каталога.");
   return [
     link("← К результатам поиска", catalogLink(params), "trail"),
-    box("detail-hero", box("pills", [...course.directions, ...course.levels].map(label => pill(label, "light"))),
+    box("detail-hero", box("pills", [...course.directions.map(directionName), ...course.levels].map(label => pill(label, "light"))),
       el("h1", {}, course.title)),
     box("detail-grid", box("stack",
       box("panel body-copy", el("h2", {}, "Программа курса"), el("h3", {}, "Теоретическая часть"),
@@ -146,7 +151,8 @@ export async function courseView({ api, id, params }) {
         : copy(course.lecturer))),
       box("panel stack", el("h2", { class: "section-label" }, "Условия участия"),
         el("strong", { class: "cost" }, price(course.price_rub)),
-        el("dl", {}, detail("Даты", dateRange(course, true)), detail("Формат", formatName(course.format)),
+        el("dl", {}, detail("Начало", dateTime(course.starts_at)), detail("Окончание", dateTime(course.ends_at)),
+          detail("Часовой пояс", timeZoneLabel(timeZone)), detail("Формат", formatName(course.format)),
           course.city ? detail("Город", course.city.name) : null),
         organizerLink?.hostname === "example.com" ? el("p", { class: "muted" }, "Учебная карточка. Ссылка ведёт на демонстрационную страницу организатора.") : null,
         organizerLink || message("Ссылка организатора недоступна.", true))),

@@ -5,14 +5,17 @@ import { chromium } from "playwright";
 
 const origin = new URL(process.env.DENTCOURSE_TEST_ORIGIN || "https://localhost:8443");
 assert.ok(["localhost", "127.0.0.1"].includes(origin.hostname), "Run browser checks on an isolated local instance");
-const password = process.env.DENTCOURSE_DEMO_PASSWORD;
-assert.ok(password, "Set DENTCOURSE_DEMO_PASSWORD to the password for the local demo");
+const adminPassword = process.env.DENTCOURSE_DEMO_ADMIN_PASSWORD || process.env.DENTCOURSE_DEMO_PASSWORD;
+const demoOrganizerPassword = process.env.DENTCOURSE_DEMO_ORGANIZER_PASSWORD || process.env.DENTCOURSE_DEMO_PASSWORD;
+assert.ok(adminPassword, "Set DENTCOURSE_DEMO_ADMIN_PASSWORD or DENTCOURSE_DEMO_PASSWORD for demo-admin");
+assert.ok(demoOrganizerPassword, "Set DENTCOURSE_DEMO_ORGANIZER_PASSWORD or DENTCOURSE_DEMO_PASSWORD for demo-organizer");
 const video = process.env.DENTCOURSE_RECORD_DIR;
 
-async function browserFixture(t) {
+async function browserFixture(t, timezoneId) {
   const browser = await chromium.launch({ executablePath: process.env.DENTCOURSE_BROWSER || undefined });
   const context = await browser.newContext({
     baseURL: origin.href, ignoreHTTPSErrors: true,
+    timezoneId, locale: "en-US",
     viewport: { width: 1280, height: 900 },
     ...(video ? { recordVideo: { dir: video, size: { width: 1280, height: 900 } } } : {}),
   });
@@ -37,11 +40,11 @@ const hold = async (ms = 4000) => {
 
 function futureTime(offset, times) {
   const day = new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
-  return day + "T" + times;
+  return day.split("-").reverse().join(".") + " " + times;
 }
 
 test("P1.2: администратор создаёт кабинет, организатор публикует и обновляет курс, посетитель находит его", { timeout: 125000 }, async t => {
-  const context = await browserFixture(t);
+  const context = await browserFixture(t, "Europe/Moscow");
   const page = await context.newPage();
   const marker = randomUUID().slice(0, 8);
   const organizer = "pilot-" + marker;
@@ -60,7 +63,7 @@ test("P1.2: администратор создаёт кабинет, орган
     await page.evaluate(() => window.scrollTo(0, 0));
     await hold(6000);
   }
-  await signIn(page, "demo-admin", password);
+  await signIn(page, "demo-admin", adminPassword);
   await page.getByRole("heading", { name: "Администрирование" }).waitFor();
   const authCookie = (await context.cookies()).find(cookie => cookie.name === "__Host-dentcourse_session");
   assert.ok(authCookie?.httpOnly && authCookie.secure);
@@ -88,6 +91,28 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByLabel("Эндодонтия", { exact: true }).check();
   await page.getByText("Уровни подготовки · выберите", { exact: true }).click();
   await page.getByLabel("Базовый", { exact: true }).check();
+  await page.getByLabel("Формат", { exact: true }).selectOption("online");
+  const zoneSelect = page.getByLabel("Часовой пояс", { exact: true });
+  assert.equal(await zoneSelect.inputValue(), "Europe/Moscow");
+  assert.equal(await zoneSelect.locator("option:checked").textContent(), "Москва");
+  assert.ok((await zoneSelect.locator("option").allTextContents()).every(label => !/[A-Za-z]/.test(label)));
+  await zoneSelect.selectOption({ value: "UTC" });
+  assert.equal(await zoneSelect.locator("option:checked").textContent(), "Всемирное координированное время");
+  await page.getByRole("button", { name: "Сохранить черновик" }).click();
+  await page.getByText("Черновик сохранён.", { exact: true }).waitFor();
+  const draftId = page.url().split("/").at(-1);
+  const draft = await (await page.request.get("/api/v1/organizer/courses/" + draftId)).json();
+  assert.equal(draft.data.tzid, "UTC");
+  await zoneSelect.selectOption({ label: "Указать код вручную" });
+  const customZone = page.getByLabel("Код часового пояса");
+  await customZone.fill("invalid-zone");
+  await page.getByRole("button", { name: "Сохранить черновик" }).click();
+  await page.getByText("Укажите правильный код часового пояса.", { exact: true }).waitFor();
+  await customZone.fill("Europe/Moscow");
+  await page.getByRole("button", { name: "Сохранить черновик" }).click();
+  await page.getByText("Черновик сохранён.", { exact: true }).waitFor();
+  const manualZoneDraft = await (await page.request.get("/api/v1/organizer/courses/" + draftId)).json();
+  assert.equal(manualZoneDraft.data.tzid, "Europe/Moscow");
   await page.getByLabel("Формат", { exact: true }).selectOption("offline");
   await page.getByLabel("Город проведения").selectOption({ label: "Ростов-на-Дону" });
   await page.getByLabel("Начало", { exact: true }).fill(futureTime(45, "10:00"));
@@ -111,9 +136,25 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByRole("button", { name: "Найти", exact: true }).click();
   await page.getByRole("heading", { name: title, exact: true }).waitFor();
   await hold(6000);
+  const courseResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/v1/courses/" + courseId);
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
     .getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("heading", { name: "Программа курса" }).waitFor();
+  assert.equal(await page.title(), "ДентКурс — курсы для стоматологов");
+  assert.equal(await page.getByRole("link", { name: "ДентКурс", exact: true }).count(), 1);
+  const published = await (await courseResponse).json();
+  assert.equal(published.display_tzid, "Europe/Moscow");
+  const schedule = new Intl.DateTimeFormat("ru-RU", {
+    dateStyle: "long", timeStyle: "short", timeZone: published.display_tzid,
+  });
+  for (const [label, value] of [["Начало", published.starts_at], ["Окончание", published.ends_at]]) {
+    const time = page.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("time");
+    assert.equal(await time.getAttribute("datetime"), value);
+    assert.equal(await time.textContent(), schedule.format(new Date(value)));
+  }
+  const zone = page.locator("dl > div").filter({ has: page.getByText("Часовой пояс", { exact: true }) });
+  assert.equal(await zone.locator("dd").textContent(), "Москва");
   await page.getByText(requirements, { exact: true }).waitFor();
   assert.equal(await page.locator("main script").count(), 0);
   assert.match(await page.locator(".cost").innerText(), /14\s500,5\s₽/);
@@ -135,7 +176,7 @@ test("P1.2: администратор создаёт кабинет, орган
   assert.equal(await page.getByRole("searchbox").inputValue(), search);
   await hold(3500);
 
-  await signIn(page, "demo-organizer", password);
+  await signIn(page, "demo-organizer", demoOrganizerPassword);
   await page.getByRole("heading", { name: "Мои курсы" }).waitFor();
   const privateCard = await page.request.get("/api/v1/organizer/courses/" + courseId);
   assert.equal(privateCard.status(), 404);
@@ -164,10 +205,13 @@ test("P1.2: администратор создаёт кабинет, орган
 
   await page.getByRole("button", { name: "Выйти", exact: true }).click();
   await page.getByRole("link", { name: "Вход", exact: true }).waitFor();
-  await signIn(page, "demo-admin", password);
+  await signIn(page, "demo-admin", adminPassword);
   await page.getByRole("button", { name: "Все курсы", exact: true }).click();
   await page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true }).waitFor();
-  await page.getByLabel("ID карточки").fill(courseId);
+  const number = page.getByLabel("Номер карточки");
+  await page.getByRole("button", { name: "Найти карточку", exact: true }).click();
+  assert.equal(await number.evaluate(input => input.validationMessage), "Заполните это поле.");
+  await number.fill(courseId);
   await page.getByRole("button", { name: "Найти карточку", exact: true }).click();
   await page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true }).waitFor({ state: "hidden" });
   const coursePanel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: title + " — расширенная программа", exact: true }) });
@@ -191,8 +235,12 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.goto(origin + "#edit/" + courseId);
   await page.getByRole("button", { name: "Опубликовать", exact: true }).click();
   await page.getByText("Курс опубликован в каталоге.", { exact: true }).waitFor();
-  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Удалить курс", exact: true }).click();
+  const deleteDialog = page.getByRole("dialog", { name: "Удалить курс?" });
+  await deleteDialog.getByRole("button", { name: "Отмена", exact: true }).click();
+  assert.equal((await page.request.get("/api/v1/courses/" + courseId)).status(), 200);
+  await page.getByRole("button", { name: "Удалить курс", exact: true }).click();
+  await deleteDialog.getByRole("button", { name: "Удалить", exact: true }).click();
   await page.getByRole("heading", { name: "Мои курсы", exact: true }).waitFor();
   assert.equal((await page.request.get("/api/v1/organizer/courses/" + courseId)).status(), 404);
   assert.equal((await page.request.get("/api/v1/courses/" + courseId)).status(), 404);
@@ -219,10 +267,22 @@ test("P1.1: запрос по программе, фильтры по город
   await page.getByRole("link", { name: "Сбросить фильтры", exact: true }).click();
   await page.getByRole("heading", { name: "Коффердам: работа в боковом отделе", exact: true }).waitFor();
   assert.equal(await page.getByRole("searchbox").inputValue(), "");
+
+  const dateFrom = page.getByLabel("Дата с", { exact: true });
+  await dateFrom.fill("31.02.2027");
+  await page.getByRole("button", { name: "Применить фильтры" }).click();
+  await page.getByRole("alert").filter({ hasText: "Введите дату в формате ДД.ММ.ГГГГ." }).waitFor();
+  await dateFrom.fill("01.01.2000");
+  await page.getByRole("button", { name: "Применить фильтры" }).click();
+  await page.getByRole("link", { name: "С 01.01.2000 ×", exact: true }).waitFor();
+  assert.match(page.url(), /date_from=2000-01-01/);
+  assert.equal(await dateFrom.inputValue(), "01.01.2000");
+  await page.getByText("Направления · все", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Зуботехника, автоматизированное проектирование и изготовление" }).waitFor();
 });
 
 
-test("Покупка открывает сайт организатора, регистрация доступна через Вход", { skip: Boolean(video), timeout: 40000 }, async t => {
+test("Покупка открывает сайт организатора, форма входа доступна без регистрации", { skip: Boolean(video), timeout: 40000 }, async t => {
   const context = await browserFixture(t);
   const page = await context.newPage();
   const events = [];
@@ -245,24 +305,11 @@ test("Покупка открывает сайт организатора, ре�
   assert.deepEqual(events, []);
 
   await page.getByRole("link", { name: "Вход", exact: true }).click();
-  await page.getByRole("link", { name: "Создать учебный аккаунт", exact: true }).click();
-  const passwordForBuyer = randomUUID();
-  await page.getByLabel("Пароль для нового аккаунта").fill(passwordForBuyer);
-  assert.equal(await page.getByRole("checkbox").count(), 0);
-  const registered = page.waitForResponse(response => response.url().endsWith("/auth/register"));
-  await page.getByRole("button", { name: "Зарегистрироваться" }).click();
-  const result = await registered;
-  assert.equal(result.status(), 201);
-  const buyer = await result.json();
-  assert.equal(buyer.session.role, "buyer");
-  await page.getByRole("heading", { name: "Аккаунт создан" }).waitFor();
-  assert.equal((await page.request.get("/api/v1/admin/analytics")).status(), 403);
-  assert.equal((await page.request.get("/api/v1/organizer/courses")).status(), 403);
-  await page.getByRole("button", { name: "Выйти", exact: true }).click();
-  await page.getByRole("link", { name: "Вход", exact: true }).click();
-  await page.getByLabel("Логин", { exact: true }).fill(buyer.login);
-  await page.getByLabel("Пароль", { exact: true }).fill(passwordForBuyer);
-  await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.getByRole("button", { name: "Выйти", exact: true }).waitFor();
-  assert.equal((await (await page.request.get("/api/v1/auth/session")).json()).role, "buyer");
+  await page.getByRole("heading", { name: "Вход в кабинет" }).waitFor();
+  assert.equal(await page.locator('a[href="#register"]').count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Зарегистрироваться" }).count(), 0);
+
+  await page.goto(origin + "#register");
+  await page.getByRole("alert").filter({ hasText: "Страница не найдена." }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Зарегистрироваться" }).count(), 0);
 });

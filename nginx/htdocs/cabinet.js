@@ -1,5 +1,5 @@
-import { el, box, link, field, input, select, choices, button, pill, message, courseTime, formats,
-  options, handleForm } from "./ui.js";
+import { el, box, link, field, input, select, choices, button, pill, message, courseTime, timeZoneLabel, formats,
+  options, handleForm, dateField, parseDateInput, directionName } from "./ui.js?v=russian";
 
 const route = (page, id) => "#" + page + (id ? "/" + id : "");
 const statusNames = { unpublished: "Черновик", published: "Опубликован", blocked: "Заблокирован" };
@@ -17,7 +17,7 @@ export function loginView({ api, setSession }) {
   const form = el("form", { class: "panel stack" }, el("h2", {}, "Вход в кабинет"),
     field("Логин", input("login", "", { autocomplete: "username", required: true })),
     field("Пароль", input("password", "", { type: "password", autocomplete: "current-password", required: true })),
-    banner(), button("Войти"), link("Создать учебный аккаунт", "#register"));
+    banner(), button("Войти"));
   handleForm(form, async data => {
     const session = await api("/auth/login", { method: "POST", body: Object.fromEntries(data) });
     setSession(session);
@@ -25,22 +25,6 @@ export function loginView({ api, setSession }) {
   });
   return box("login",
     box("login-side", el("h1", {}, "Вход")), form);
-}
-
-export function registrationView({ api, setSession }) {
-  const form = el("form", { class: "panel stack" }, el("h2", {}, "Создать учебный аккаунт"),
-    el("p", {}, "Логин выдаст сайт. Используйте отдельный пароль для демо."),
-    field("Пароль для нового аккаунта", input("password", "", { type: "password", autocomplete: "new-password",
-      required: true, minlength: 12, maxlength: 128 }), "От 12 символов"),
-    banner(), button("Зарегистрироваться"), link("Уже есть аккаунт? Войти", "#login"));
-  handleForm(form, async data => {
-    const result = await api("/auth/register", { method: "POST", body: { password: data.get("password") } });
-    setSession(result.session);
-    form.replaceWith(box("panel stack", el("h2", {}, "Аккаунт создан"),
-      el("p", {}, "Сохраните логин для следующего входа: ", el("strong", {}, result.login)),
-      link("К каталогу", "#catalog", "button")));
-  });
-  return box("login", box("login-side", el("h1", {}, "Регистрация")), form);
 }
 
 export async function organizerView({ api }) {
@@ -69,24 +53,46 @@ export async function editorView({ api, id }) {
   let status = draft.status;
   let savedData = draft.data;
   const data = draft.data;
+  const directions = references.directions.map(item => ({ ...item, name: directionName(item.name) }));
   const format = select("format", formats, data.format, "Выберите формат");
   const city = select("city_id", options(references.cities), data.city_id, "Выберите город");
-  const zone = input("tzid", data.format === "online" ? data.tzid || "Europe/Moscow" : "Europe/Moscow");
+  const defaultZone = data.format === "online" && data.tzid ? data.tzid : "Europe/Moscow";
+  const zones = new Set(["Europe/Moscow", "UTC", defaultZone, ...references.cities.map(item => item.tzid),
+    ...(Intl.supportedValuesOf?.("timeZone") ?? [])]);
+  const zoneOptions = [...zones].map(id => [id, timeZoneLabel(id)])
+    .sort((a, b) => a[1].localeCompare(b[1], "ru"));
+  const zone = select("tzid", [...zoneOptions, ["custom", "Указать код вручную"]], defaultZone);
+  const customZone = input("custom_tzid", "", { required: true });
   const cityField = field("Город проведения", city);
-  const zoneField = field("Часовой пояс", zone, "Например, Europe/Moscow");
+  const zoneField = field("Часовой пояс", zone);
+  const customZoneField = field("Код часового пояса", customZone);
   function visibility() {
     cityField.hidden = format.value !== "offline";
     zoneField.hidden = format.value !== "online";
+    customZoneField.hidden = zoneField.hidden || zone.value !== "custom";
+    customZone.disabled = customZoneField.hidden;
   }
   format.addEventListener("change", visibility);
+  zone.addEventListener("change", visibility);
   visibility();
 
   const feedback = banner();
   const indicator = box("");
   const publish = button("Опубликовать");
   const unpublish = button("Снять с публикации", () => writePublication("unpublish"), "secondary");
-  const remove = button("Удалить курс", async () => {
-    if (!window.confirm("Удалить курс и все его версии? Это действие нельзя отменить.")) return;
+  const removeDialog = el("dialog", { class: "panel", "aria-labelledby": "course-delete-title" },
+    el("form", { method: "dialog", class: "stack" },
+      el("h2", { id: "course-delete-title" }, "Удалить курс?"),
+      el("p", {}, "Курс и все его версии будут удалены без возможности восстановления."),
+      box("actions",
+        el("button", { type: "submit", value: "cancel", class: "button secondary", autofocus: true }, "Отмена"),
+        el("button", { type: "submit", value: "confirm", class: "button secondary danger" }, "Удалить"))));
+  const remove = button("Удалить курс", () => {
+    removeDialog.returnValue = "";
+    removeDialog.showModal();
+  }, "secondary danger");
+  removeDialog.addEventListener("close", async () => {
+    if (removeDialog.returnValue !== "confirm") return;
     refresh(true);
     feedback.replaceChildren();
     try {
@@ -96,7 +102,7 @@ export async function editorView({ api, id }) {
       showError(error);
       refresh();
     }
-  }, "secondary danger");
+  });
   const publication = box("panel stack publish-box", el("h2", { class: "section-label" }, "Публикация"),
     indicator, el("p", { class: "muted" }, "Сохраняйте изменения в черновике. Они появятся в каталоге после публикации."),
     publish, unpublish, remove);
@@ -108,12 +114,12 @@ export async function editorView({ api, id }) {
       textFields.map(([name, label, long]) => field(label, long
         ? el("textarea", { name }, data[name] ?? "")
         : input(name, data[name] ?? ""))),
-      choices("direction_ids", references.directions, data.direction_ids.map(String), "Направления", "выберите"),
+      choices("direction_ids", directions, data.direction_ids.map(String), "Направления", "выберите"),
       choices("level_ids", references.levels, data.level_ids.map(String), "Уровни подготовки", "выберите")),
     box("panel stack", el("h2", { class: "section-label" }, "Условия участия"),
-      field("Формат", format), cityField, zoneField,
-      box("pair", field("Начало", input("starts_at", draftTime(data.starts_at), { type: "datetime-local", step: 1 })),
-        field("Окончание", input("ends_at", draftTime(data.ends_at), { type: "datetime-local", step: 1 }))),
+      field("Формат", format), cityField, zoneField, customZoneField,
+      box("pair", dateField("Начало", "starts_at", draftTime(data.starts_at), true),
+        dateField("Окончание", "ends_at", draftTime(data.ends_at), true)),
       field("Полная цена, ₽", input("price_rub", data.price_rub, { type: "number", min: 0, step: ".01" }),
         "Укажите 0 для бесплатного курса."),
       field("Ссылка организатора", input("external_url", data.external_url, { type: "url" }))),
@@ -157,10 +163,17 @@ export async function editorView({ api, id }) {
     const get = name => values.get(name)?.trim() || null;
     const timeZone = (format.value === "offline"
       ? references.cities.find(item => String(item.id) === city.value)?.tzid
-      : get("tzid")) || "Europe/Moscow";
+      : zone.value === "custom" ? get("custom_tzid") : zone.value) || "Europe/Moscow";
     const text = Object.fromEntries(textFields.map(([name]) => [name, get(name)]));
     try {
-      const fieldTime = name => courseTime(get(name), timeZone,
+      if (!customZone.disabled) {
+        try {
+          new Intl.DateTimeFormat("ru-RU", { timeZone });
+        } catch {
+          throw new Error("Укажите правильный код часового пояса.");
+        }
+      }
+      const fieldTime = name => courseTime(parseDateInput(get(name), true), timeZone,
         timeZone === savedData.tzid ? savedData[name] : null);
       const saved = await api(path, { method: "PATCH", body: {
         ...text, expected_revision: status.revision, format: get("format"),
@@ -182,7 +195,7 @@ export async function editorView({ api, id }) {
   });
   refresh();
   return [link("← Мои курсы", "#cabinet", "trail"), box("page-head", heading(data.title || "Новый курс")),
-    box("editor-grid", form, publication)];
+    box("editor-grid", form, publication), removeDialog];
 }
 
 export function adminView({ api }) {
@@ -236,7 +249,7 @@ export function adminView({ api }) {
   }
 
   const moderation = el("form", { class: "panel stack" }, el("h2", {}, "Модерация"),
-    field("ID карточки", input("course_id", "", { required: true, pattern: "[1-9][0-9]*", inputmode: "numeric" })),
+    field("Номер карточки", input("course_id", "", { required: true, pattern: "[1-9][0-9]*", inputmode: "numeric" })),
     banner(), box("", button("Найти карточку", null, "secondary")));
   const moderationResult = box("stack");
   const allCourses = button("Все курсы", () => loadAllCourses(), "secondary");

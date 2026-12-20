@@ -207,46 +207,10 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/Internal'}
-  /api/v1/auth/register:
-    post:
-      operationId: registerDemoBuyer
-      tags: [auth]
-      parameters:
-      - {$ref: '#/components/parameters/Origin'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [password]
-              properties:
-                password: {type: string, minLength: 12, maxLength: 128}
-      responses:
-        '201':
-          description: Создан учебный покупатель.
-          headers:
-            Set-Cookie: {$ref: '#/components/headers/SessionCookie'}
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [login, session]
-                properties:
-                  login: {type: string}
-                  session: {$ref: '#/components/schemas/BrowserSession'}
-        '403': {$ref: '#/components/responses/OriginDenied'}
-        '413': {$ref: '#/components/responses/LoginTooLarge'}
-        '415': {$ref: '#/components/responses/LoginRequiresJson'}
-        '422': {$ref: '#/components/responses/Invalid'}
-        '429': {$ref: '#/components/responses/RateLimit'}
-        '503': {$ref: '#/components/responses/AuthUnavailable'}
-        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/auth/login:
     post:
       operationId: login
-      summary: Начать сеанс организатора или администратора
+      summary: Войти с существующей учётной записью
       tags: [Сеансы]
       x-access: shared
       parameters:

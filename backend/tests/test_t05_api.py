@@ -230,7 +230,6 @@ class HttpTests(PostgreSQLHttpTests):
                 "/api/v1/health/live",
                 "/api/v1/health/ready",
                 "/api/v1/auth/login",
-                "/api/v1/auth/register",
                 "/api/v1/auth/session",
                 "/api/v1/auth/logout",
                 "/api/v1/filter-options",

@@ -212,10 +212,6 @@ def _insert_account(
     return Principal(account_id, role, organizer_id)
 
 
-def create_demo_buyer(connection: Connection, login: str, password: str) -> Principal:
-    return _insert_account(connection, login=login, password_hash=_hash_password(password), role="buyer")
-
-
 def create_admin(connection: Connection, login: str, password: str) -> Principal:
     """Bootstrap one admin from the local operator CLI."""
     if not _valid_login(login):

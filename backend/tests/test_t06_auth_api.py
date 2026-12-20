@@ -186,6 +186,43 @@ class AuthHttpTests(PostgreSQLHttpTests):
         self.assertNotIn("set-cookie", headers)
         return headers
 
+    def test_self_registration_is_closed_and_existing_buyer_can_sign_in(self):
+        buyer = "existing-buyer"
+        with self.engine.begin() as connection:
+            password_hash = connection.scalar(
+                sa.select(access.accounts.c.password_hash).where(
+                    access.accounts.c.id == self.admin_account.account_id
+                )
+            )
+            connection.execute(
+                sa.insert(access.accounts).values(
+                    login=buyer, password_hash=password_hash, role="buyer"
+                )
+            )
+            account_count = sa.select(sa.func.count()).select_from(access.accounts)
+            before = connection.scalar(account_count)
+
+        result = self.http(
+            "POST",
+            f"{AUTH}/register",
+            body=json.dumps({"password": PASSWORD}),
+            headers={"Content-Type": "application/json", "Origin": ORIGIN},
+        )
+        self.assert_error(result, 404, "not_found")
+        with self.engine.connect() as connection:
+            self.assertEqual(connection.scalar(account_count), before)
+
+        token, session = self.sign_in(buyer)
+        self.assertEqual(session["role"], "buyer")
+        self.assertIsNone(session["organizer_id"])
+        self.assertEqual(self.session(token)[0], 200)
+        for path in ("/api/v1/admin/analytics", "/api/v1/organizer/courses"):
+            self.assert_error(
+                self.http("GET", path, headers={"Cookie": f"{SESSION_COOKIE}={token}"}),
+                403,
+                "forbidden",
+            )
+
     def test_login_formats_origin_private_session_and_roles(self):
         self.assert_error(self.session(), 401, "authentication_required")
         self.assert_error(
