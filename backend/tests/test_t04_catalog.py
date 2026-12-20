@@ -637,11 +637,14 @@ class CatalogTests(unittest.TestCase):
     def test_db03_upgrade_downgrade_and_repeat_preserve_0001_rows(self):
         def rows():
             with self.engine.connect() as connection:
+                historical = sa.MetaData()
+                tables = [sa.Table(table.name, historical, autoload_with=connection)
+                          for table in Base.metadata.sorted_tables]
                 return [
                     connection.execute(
                         table.select().order_by(*table.primary_key)
                     ).all()
-                    for table in Base.metadata.sorted_tables
+                    for table in tables
                 ]
 
         command.downgrade(self.alembic, "0001")

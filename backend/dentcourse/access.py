@@ -104,7 +104,8 @@ def _now(connection: Connection) -> datetime:
 
 def _lock_accounts(connection: Connection, *account_ids: int) -> dict[int, Row]:
     rows = connection.execute(
-        select(accounts)
+        select(accounts.c.id, accounts.c.role, accounts.c.organizer_id,
+               accounts.c.enabled, accounts.c.password_hash)
         .where(accounts.c.id.in_(account_ids))
         .order_by(accounts.c.id)
         .with_for_update()
@@ -194,7 +195,6 @@ def _insert_account(
     password_hash: str,
     role: str,
     organizer_id: int | None = None,
-    consent_version: str | None = None,
 ) -> Principal:
     account_id = connection.scalar(
         pg_insert(accounts)
@@ -203,7 +203,6 @@ def _insert_account(
             password_hash=password_hash,
             role=role,
             organizer_id=organizer_id,
-            consent_version=consent_version,
         )
         .on_conflict_do_nothing(index_elements=[normalize_login(accounts.c.login)])
         .returning(accounts.c.id)
@@ -214,8 +213,10 @@ def _insert_account(
 
 
 def create_demo_buyer(connection: Connection, login: str, password: str, consent_version: str) -> Principal:
-    return _insert_account(connection, login=login, password_hash=_hash_password(password),
-                           role="buyer", consent_version=consent_version)
+    buyer = _insert_account(connection, login=login, password_hash=_hash_password(password), role="buyer")
+    connection.execute(accounts.update().where(accounts.c.id == buyer.account_id)
+                       .values(consent_version=consent_version))
+    return buyer
 
 
 def create_admin(connection: Connection, login: str, password: str) -> Principal:

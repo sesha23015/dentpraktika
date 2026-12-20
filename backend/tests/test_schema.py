@@ -125,9 +125,8 @@ def database_snapshot(connection):
                 inspector.get_indexes(name),
             )
         )
-        contents.append(
-            connection.execute(table.select().order_by(*table.primary_key)).all()
-        )
+        current_table = sa.Table(name, sa.MetaData(), autoload_with=connection)
+        contents.append(connection.execute(current_table.select().order_by(*current_table.primary_key)).all())
     triggers = connection.execute(
         sa.text("""
         SELECT event_object_table, trigger_name, event_manipulation, action_statement
