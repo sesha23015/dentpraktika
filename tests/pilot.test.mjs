@@ -106,7 +106,7 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByRole("heading", { name: title, exact: true }).waitFor();
   await hold(6000);
   await page.locator("article").filter({ has: page.getByRole("heading", { name: title, exact: true }) })
-    .getByRole("link", { name: "Подробнее →" }).click();
+    .getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("heading", { name: "Программа курса" }).waitFor();
   await page.getByText(requirements, { exact: true }).waitFor();
   assert.equal(await page.locator("main script").count(), 0);
@@ -207,6 +207,7 @@ test("Аналитика считает действия в каталоге и 
 
     await page.getByRole("searchbox").fill("эндодонтия");
     await observe("search", () => page.getByRole("button", { name: "Найти", exact: true }).click());
+    await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
     await observe("course_open", () => page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true })
       .getByRole("link").click());
     const opened = context.waitForEvent("page");

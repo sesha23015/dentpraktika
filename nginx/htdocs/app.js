@@ -1,5 +1,5 @@
 import { el, box, link, button, message } from "./ui.js";
-import { catalogView, courseView } from "./catalog.js";
+import { catalogView, courseView } from "./catalog.js?v=tooth";
 import { loginView, organizerView, editorView, adminView } from "./cabinet.js";
 import { recordEvent } from "./analytics.js";
 

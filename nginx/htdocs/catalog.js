@@ -14,12 +14,10 @@ export function catalogLink(params = new URLSearchParams(), id) {
 }
 
 function hero() {
-  const formatRow = (symbol, heading, subtitle) => box("format", el("span", { class: "format-icon", "aria-hidden": "true" }, symbol),
-    box("", el("strong", {}, heading), el("small", {}, subtitle)));
-  return box("hero", box("", el("h1", {}, "Курсы для", el("br"), "стоматологов"),
-    el("p", {}, "Найдите обучение по навыку, уровню подготовки и датам.")),
-    box("formats", formatRow("О", "Очные курсы", "Ростов-на-Дону и область"),
-      formatRow("В", "Онлайн-курсы", "Из любого города")));
+  return box("hero", box("hero-copy", el("h1", {}, "Курсы для стоматологов"),
+    el("p", {}, "Очное обучение в Ростовской области и онлайн-курсы.")),
+    el("div", { class: "hero-art", "aria-hidden": "true" },
+      el("img", { class: "hero-tooth", src: "/tooth.svg", alt: "", width: 280, height: 224 })));
 }
 
 function card(course, params) {
@@ -28,7 +26,7 @@ function card(course, params) {
     box("pills", pill(formatName(course.format)), course.levels.map(level => pill(level, "neutral"))),
     el("h3", {}, link(course.title, target)),
     el("p", {}, [dateRange(course, true), course.city?.name].filter(Boolean).join(" · ")),
-    box("price-row", el("strong", {}, price(course.price_rub)), link("Подробнее →", target, "button secondary")));
+    box("price-row", el("strong", {}, price(course.price_rub))));
 }
 
 function applied(params, filters) {
