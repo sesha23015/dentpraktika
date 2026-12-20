@@ -1,13 +1,11 @@
 import { el, box, link, button, message } from "./ui.js";
-import { catalogView, courseView } from "./catalog.js?v=checkout";
-import { loginView, organizerView, editorView, adminView } from "./cabinet.js?v=checkout";
-import { checkoutView } from "./checkout.js";
-import { mountAnalyticsSettings, recordEvent } from "./analytics.js?v=checkout";
+import { catalogView, courseView } from "./catalog.js?v=entry";
+import { loginView, registrationView, organizerView, editorView, adminView } from "./cabinet.js?v=entry";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
 const views = { catalog: catalogView, course: courseView, login: loginView,
-  cabinet: organizerView, edit: editorView, admin: adminView, buy: checkoutView };
+  register: registrationView, cabinet: organizerView, edit: editorView, admin: adminView };
 const permissions = { cabinet: "organizer", edit: "organizer", admin: "admin" };
 let session = null;
 let renderId = 0;
@@ -70,19 +68,22 @@ async function render() {
     location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session?.role] || "#login";
     return;
   }
-  if (page === "login" && session) {
+  if ((page === "login" || page === "register") && session) {
     location.hash = ({ admin: "#admin", organizer: "#cabinet", buyer: "#catalog" })[session.role];
     return;
   }
   const id = /^[1-9][0-9]*$/.test(rawId ?? "") ? rawId : null;
+  if (page === "buy" && id) {
+    location.replace("#course/" + id);
+    return;
+  }
   main.setAttribute("aria-busy", "true");
   main.replaceChildren(el("p", { class: "muted", role: "status" }, "Загрузка…"));
   try {
-    if (!Object.hasOwn(views, page) || (["edit", "course", "buy"].includes(page) && !id)) throw new Error("Страница не найдена.");
+    if (!Object.hasOwn(views, page) || (["edit", "course"].includes(page) && !id)) throw new Error("Страница не найдена.");
     const content = await views[page]({ api, id, params: new URLSearchParams(query), setSession, session });
     if (current !== renderId) return;
     main.replaceChildren(...[content].flat());
-    if (page === "course") recordEvent("course_open");
   } catch (error) {
     if (current !== renderId) return;
     main.replaceChildren(box("panel stack", message(error.message, true),
@@ -96,7 +97,6 @@ async function render() {
 }
 
 setSession(null);
-mountAnalyticsSettings(document.querySelector("#analytics-settings"));
 setSession(await api("/auth/session").catch(() => null));
 window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);

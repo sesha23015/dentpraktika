@@ -212,11 +212,8 @@ def _insert_account(
     return Principal(account_id, role, organizer_id)
 
 
-def create_demo_buyer(connection: Connection, login: str, password: str, consent_version: str) -> Principal:
-    buyer = _insert_account(connection, login=login, password_hash=_hash_password(password), role="buyer")
-    connection.execute(accounts.update().where(accounts.c.id == buyer.account_id)
-                       .values(consent_version=consent_version))
-    return buyer
+def create_demo_buyer(connection: Connection, login: str, password: str) -> Principal:
+    return _insert_account(connection, login=login, password_hash=_hash_password(password), role="buyer")
 
 
 def create_admin(connection: Connection, login: str, password: str) -> Principal:

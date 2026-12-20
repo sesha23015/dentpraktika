@@ -86,16 +86,6 @@
   @media(max-width:690px){.course-list li>*:nth-child(2){display:block}}
   main:focus{outline:none}
   .filter input[type=date]{padding-inline:6px;font-size:12px}
-  .analytics-totals{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
-  .analytics-totals dd{font-size:27px}
-  section[aria-labelledby=analytics-title]{margin-bottom:20px}
-  .analytics-settings{padding-block:0 20px}
-  .consent-panel p{max-width:76ch;color:var(--muted);font-size:14px}
-  .consent-panel details p{padding:10px 0 0}
-  .consent-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px}
-  .checkout-access,.checkout-action{margin-top:20px}
-  .checkout-access .login{margin:0;max-width:none}
-  .checkout-registration{max-width:560px}
   .lecturer-profile{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px}
   .lecturer-portrait{width:104px;height:104px;border-radius:16px;background:var(--mint) url("/lecturer-portraits.png") no-repeat;background-size:200% 200%}
   .portrait-alina{background-position:left top}.portrait-maxim{background-position:right top}

@@ -220,12 +220,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [course_id, password, consent, consent_version]
+              required: [password]
               properties:
-                course_id: {$ref: '#/components/schemas/Id'}
                 password: {type: string, minLength: 12, maxLength: 128}
-                consent: {const: true}
-                consent_version: {const: demo-v1}
       responses:
         '201':
           description: Создан учебный покупатель.

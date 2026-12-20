@@ -56,7 +56,6 @@ test("P1.2: администратор создаёт кабинет, орган
   }));
   if (video) {
     await page.goto(origin + "#catalog");
-    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
     await page.getByRole("heading", { name: "Курсы для стоматологов" }).waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await hold(6000);
@@ -118,7 +117,7 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByText(requirements, { exact: true }).waitFor();
   assert.equal(await page.locator("main script").count(), 0);
   assert.match(await page.locator(".cost").innerText(), /14\s500,5\s₽/);
-  const cta = page.getByRole("link", { name: "К организатору" });
+  const cta = page.getByRole("link", { name: "Купить курс" });
   assert.equal(await cta.getAttribute("href"), external);
   await hold(9000);
   const opened = context.waitForEvent("page");
@@ -179,94 +178,41 @@ test("P1.1: запрос по программе, фильтры по город
   assert.equal(await page.getByRole("searchbox").inputValue(), "");
 });
 
-test("Аналитика считает действия в каталоге и доступна только администратору",
-  { skip: Boolean(video), timeout: 40000 }, async t => {
-    const context = await browserFixture(t);
-    const page = await context.newPage();
-    const report = "/api/v1/admin/analytics";
-    assert.equal((await page.request.get(report)).status(), 401);
-    await signIn(page, "demo-organizer", password);
-    assert.equal((await page.request.get(report)).status(), 403);
-    await page.getByRole("button", { name: "Выйти" }).click();
-    await page.getByRole("link", { name: "Вход" }).waitFor();
 
-    await signIn(page, "demo-admin", password);
-    const before = await (await page.request.get(report)).json();
-    await page.getByRole("button", { name: "Выйти" }).click();
-    await page.getByRole("link", { name: "Вход" }).waitFor();
-    await context.route("https://example.com/", route => route.fulfill({ body: "Organizer" }));
-
-    const observe = async (event, act) => {
-      const received = page.waitForResponse(response => response.url().endsWith("/analytics/events")
-        && response.request().postDataJSON().event === event);
-      await act();
-      const response = await received;
-      assert.equal(response.status(), 204);
-      assert.deepEqual(response.request().postDataJSON(), { event });
-      assert.equal(await response.request().headerValue("cookie"), null);
-      assert.equal(await response.request().headerValue("referer"), null);
-    };
-    const path = "/api/v1/analytics/events";
-    assert.equal((await page.request.post(path, { data: { event: "search" } })).status(), 403);
-    assert.equal((await page.request.post(path, {
-      headers: { Origin: origin.origin }, data: { event: "search", search: "лишнее поле" },
-    })).status(), 422);
-
-    await page.getByRole("searchbox").fill("эндодонтия");
-    await page.getByRole("button", { name: "Найти", exact: true }).click();
-    await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
-    await page.reload();
-    await page.getByText("Аналитика выключена", { exact: true }).waitFor();
-    await page.getByRole("link", { name: "Каталог курсов", exact: true }).click();
-    await page.getByRole("button", { name: "Настройки аналитики" }).click();
-    await page.getByRole("button", { name: "Разрешить аналитику" }).click();
-
-    await page.getByRole("searchbox").fill("эндодонтия");
-    await observe("search", () => page.getByRole("button", { name: "Найти", exact: true }).click());
-    await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
-    await observe("course_open", () => page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true })
-      .getByRole("link").click());
-    const opened = context.waitForEvent("page");
-    await observe("organizer_click", () => page.getByRole("link", { name: "К организатору" }).click());
-    await (await opened).close();
-
-    await page.getByRole("button", { name: "Настройки аналитики" }).click();
-    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
-    await page.reload();
-    await page.getByText("Аналитика выключена", { exact: true }).waitFor();
-    await page.getByRole("heading", { name: "Программа курса" }).waitFor();
-
-    await signIn(page, "demo-admin", password);
-    await page.getByRole("heading", { name: "Аналитика каталога" }).waitFor();
-    for (const event of ["search", "course_open", "organizer_click"]) {
-      const metric = page.locator('[data-metric="' + event + '"]');
-      await metric.waitFor();
-      assert.equal(Number((await metric.innerText()).replace(/\s/g, "")), before[event] + 1);
-    }
-  });
-
-test("Учебная покупка предлагает регистрацию после выбора курса", { skip: Boolean(video), timeout: 40000 }, async t => {
+test("Покупка открывает сайт организатора, регистрация доступна через Вход", { skip: Boolean(video), timeout: 40000 }, async t => {
   const context = await browserFixture(t);
   const page = await context.newPage();
-  await page.goto(origin + "#login");
-  await page.getByRole("heading", { name: "Вход", exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Зарегистрироваться" }).count(), 0);
-  await page.getByRole("link", { name: "Каталог курсов", exact: true }).click();
+  const events = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/analytics/events")) events.push(request.url());
+  });
+  await context.route("https://example.com/", route => route.fulfill({ body: "Organizer" }));
+  await page.goto(origin + "#catalog");
+  await page.getByRole("searchbox").fill("эндодонтия");
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
+  await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
   await page.getByRole("link", { name: "Эндодонтия с нуля", exact: true }).click();
+  const opened = context.waitForEvent("page");
   await page.getByRole("link", { name: "Купить курс", exact: true }).click();
-  await page.getByRole("heading", { name: "Создать учебный аккаунт" }).waitFor();
-  assert.equal(await page.getByRole("link", { name: /Продолжить у организатора/ }).count(), 0);
+  const organizer = await opened;
+  await organizer.waitForURL("https://example.com/");
+  await organizer.close();
+  assert.equal(await page.getByRole("link", { name: "Создать учебный аккаунт" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Настройки аналитики" }).count(), 0);
+  assert.deepEqual(events, []);
+
+  await page.getByRole("link", { name: "Вход", exact: true }).click();
+  await page.getByRole("link", { name: "Создать учебный аккаунт", exact: true }).click();
   const passwordForBuyer = randomUUID();
   await page.getByLabel("Пароль для нового аккаунта").fill(passwordForBuyer);
-  await page.getByRole("checkbox", { name: "Даю согласие на обработку данных учебного аккаунта" }).check();
+  assert.equal(await page.getByRole("checkbox").count(), 0);
   const registered = page.waitForResponse(response => response.url().endsWith("/auth/register"));
   await page.getByRole("button", { name: "Зарегистрироваться" }).click();
   const result = await registered;
   assert.equal(result.status(), 201);
   const buyer = await result.json();
   assert.equal(buyer.session.role, "buyer");
-  await page.getByRole("link", { name: /Продолжить у организатора/ }).waitFor();
+  await page.getByRole("heading", { name: "Аккаунт создан" }).waitFor();
   assert.equal((await page.request.get("/api/v1/admin/analytics")).status(), 403);
   assert.equal((await page.request.get("/api/v1/organizer/courses")).status(), 403);
   await page.getByRole("button", { name: "Выйти", exact: true }).click();

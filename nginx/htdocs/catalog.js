@@ -1,6 +1,5 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
   dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
-import { recordEvent } from "./analytics.js?v=checkout";
 
 const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
@@ -67,7 +66,6 @@ export async function catalogView({ api, params }) {
         if (value) query.append(name, value);
       }
     }
-    if (query.size) recordEvent("search");
     location.hash = catalogLink(query);
   };
   const filterForm = el("form", { id: "filters", class: "panel filter stack" },
@@ -126,10 +124,7 @@ export async function catalogView({ api, params }) {
 export async function courseView({ api, id, params }) {
   const course = await api("/courses/" + id + "?" + apiQuery());
   const organizerLink = externalLink(course.external_url);
-  organizerLink?.addEventListener("click", () => recordEvent("organizer_click"));
-  organizerLink?.addEventListener("auxclick", event => {
-    if (event.button === 1) recordEvent("organizer_click");
-  });
+  if (organizerLink) organizerLink.textContent = Number(course.price_rub) === 0 ? "Записаться на курс" : "Купить курс";
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
   const copy = text => el("p", {}, text || "Не указано");
   const [lecturerName, ...bio] = (course.lecturer || "").split("\n");
@@ -153,7 +148,7 @@ export async function courseView({ api, id, params }) {
         el("strong", { class: "cost" }, price(course.price_rub)),
         el("dl", {}, detail("Даты", dateRange(course, true)), detail("Формат", formatName(course.format)),
           course.city ? detail("Город", course.city.name) : null),
-        organizerLink ? [link(Number(course.price_rub) === 0 ? "Записаться на курс" : "Купить курс", "#buy/" + id, "button"),
-          organizerLink] : message("Ссылка организатора недоступна.", true))),
+        organizerLink?.hostname === "example.com" ? el("p", { class: "muted" }, "Учебная карточка. Ссылка ведёт на демонстрационную страницу организатора.") : null,
+        organizerLink || message("Ссылка организатора недоступна.", true))),
   ];
 }

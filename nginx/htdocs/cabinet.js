@@ -13,19 +13,34 @@ const roles = [["training_center", "Учебный центр"], ["lecturer", "�
 const banner = () => box("form-feedback");
 const heading = (title, subtitle) => box("", el("h1", {}, title), subtitle ? el("p", {}, subtitle) : null);
 
-export function loginView({ api, setSession, checkoutId }) {
+export function loginView({ api, setSession }) {
   const form = el("form", { class: "panel stack" }, el("h2", {}, "Вход в кабинет"),
     field("Логин", input("login", "", { autocomplete: "username", required: true })),
     field("Пароль", input("password", "", { type: "password", autocomplete: "current-password", required: true })),
-    banner(), button("Войти"));
+    banner(), button("Войти"), link("Создать учебный аккаунт", "#register"));
   handleForm(form, async data => {
     const session = await api("/auth/login", { method: "POST", body: Object.fromEntries(data) });
     setSession(session);
-    location.hash = checkoutId ? route("buy", checkoutId)
-      : route({ admin: "admin", organizer: "cabinet", buyer: "catalog" }[session.role]);
+    location.hash = route({ admin: "admin", organizer: "cabinet", buyer: "catalog" }[session.role]);
   });
   return box("login",
-    box("login-side", el("h1", {}, checkoutId ? "Войдите для покупки" : "Вход")), form);
+    box("login-side", el("h1", {}, "Вход")), form);
+}
+
+export function registrationView({ api, setSession }) {
+  const form = el("form", { class: "panel stack" }, el("h2", {}, "Создать учебный аккаунт"),
+    el("p", {}, "Логин выдаст сайт. Используйте отдельный пароль для демо."),
+    field("Пароль для нового аккаунта", input("password", "", { type: "password", autocomplete: "new-password",
+      required: true, minlength: 12, maxlength: 128 }), "От 12 символов"),
+    banner(), button("Зарегистрироваться"), link("Уже есть аккаунт? Войти", "#login"));
+  handleForm(form, async data => {
+    const result = await api("/auth/register", { method: "POST", body: { password: data.get("password") } });
+    setSession(result.session);
+    form.replaceWith(box("panel stack", el("h2", {}, "Аккаунт создан"),
+      el("p", {}, "Сохраните логин для следующего входа: ", el("strong", {}, result.login)),
+      link("К каталогу", "#catalog", "button")));
+  });
+  return box("login", box("login-side", el("h1", {}, "Регистрация")), form);
 }
 
 export async function organizerView({ api }) {
@@ -237,20 +252,7 @@ export function adminView({ api }) {
       box("", statusPill(course.publication_state)), feedback, box("", toggle));
     return panel;
   }
-  const figures = box("stack", el("p", { class: "muted", role: "status" }, "Загрузка…"));
-  const analytics = el("section", { class: "panel stack", "aria-labelledby": "analytics-title" },
-    el("h2", { id: "analytics-title" }, "Аналитика каталога"),
-    el("p", { class: "muted" }, "За 30 календарных дней, включая текущий день по UTC."), figures);
-  const counters = [["search", "Поиски"], ["course_open", "Открытия карточек"],
-    ["organizer_click", "Переходы к организаторам"]];
-  void api("/admin/analytics").then(totals => {
-    const number = new Intl.NumberFormat("ru-RU");
-    figures.replaceChildren(el("dl", { class: "analytics-totals" },
-      counters.map(([key, label]) => box("", el("dt", {}, label),
-        el("dd", { "data-metric": key }, number.format(totals[key]))))));
-  }).catch(error => figures.replaceChildren(message(error.message, true)));
-
-  return [box("page-head", heading("Администрирование")), analytics,
+  return [box("page-head", heading("Администрирование")),
     box("detail-grid", box("stack", form, lookup, result), box("stack", moderation, moderationResult))];
 }
 

@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Path, Query, Request, Response, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import (
@@ -54,7 +54,7 @@ from dentcourse.catalog_http import (
     decode_cursor,
 )
 from dentcourse.db import create_db_engine
-from dentcourse.http_models import ErrorDetails, ErrorResponse, JsonId, UrlId
+from dentcourse.http_models import ErrorDetails, ErrorResponse, UrlId
 from dentcourse.login_limits import RateLimited, limited_sign_in
 
 
@@ -594,10 +594,7 @@ def login(
 
 class BuyerRegistration(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    course_id: JsonId
     password: str = Field(min_length=12, max_length=128, pattern=r"^[^\x00]+$")
-    consent: StrictBool
-    consent_version: Literal["demo-v1"]
 
 
 class RegisteredBuyer(BaseModel):
@@ -608,7 +605,7 @@ class RegisteredBuyer(BaseModel):
 async def buyer_registration(request: Request) -> BuyerRegistration:
     require_origin(request)
     body = await read_json_body(request, BuyerRegistration, max_bytes=2048)
-    if not body.consent or not body.password.strip():
+    if not body.password.strip():
         raise AuthError("validation_error")
     return body
 
@@ -622,8 +619,6 @@ async def buyer_registration(request: Request) -> BuyerRegistration:
 def register_buyer(request: Request, response: Response,
                    data: Annotated[BuyerRegistration, Depends(buyer_registration)]) -> RegisteredBuyer:
     with transaction(request) as connection:
-        if catalog.get_course(connection, data.course_id) is None:
-            raise AuthError("validation_error")
         connection.execute(text("SELECT pg_advisory_xact_lock(913517, 1)"))
         registrations = connection.scalar(text("""
             SELECT count(*) FROM accounts WHERE role = 'buyer'
@@ -632,7 +627,7 @@ def register_buyer(request: Request, response: Response,
         if registrations >= 50:
             raise AuthError("rate_limited", {"Retry-After": "3600"})
         login_name = "student-" + token_hex(8)
-        principal = access.create_demo_buyer(connection, login_name, data.password, data.consent_version)
+        principal = access.create_demo_buyer(connection, login_name, data.password)
         token = access.sign_in(connection, login_name, data.password)
     response.headers.update(_NO_CACHE)
     response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_COOKIE_TTL, **SESSION_COOKIE_ATTRIBUTES)
@@ -876,12 +871,10 @@ async def _analytics_event(request: Request) -> analytics.EventBody:
     }}},
 )
 def post_analytics_event(
-    request: Request,
     response: Response,
-    event: Annotated[analytics.EventBody, Depends(_analytics_event)],
+    _event: Annotated[analytics.EventBody, Depends(_analytics_event)],
 ) -> None:
-    with transaction(request) as connection:
-        analytics.record_event(connection, event.event)
+    # Cached clients may continue sending events until their assets reload.
     response.headers.update(_NO_CACHE)
 
 
