@@ -392,7 +392,7 @@ class PilotAPI(FastAPI):
                 "get",
                 "/api/v1/admin/courses",
                 "200",
-                {"items": [_MODERATION_EXAMPLE], "next_cursor": None},
+                {"items": [{**_MODERATION_EXAMPLE, "title": "Учебный курс", "organizer_name": "Учебный центр"}], "next_cursor": None},
             ),
             ("get", "/api/v1/organizer/courses", "200", _OWN_COURSE_LIST_EXAMPLE),
             ("post", "/api/v1/organizer/courses", "201", _EMPTY_DRAFT_EXAMPLE),
@@ -1051,8 +1051,8 @@ def admin_set_access(
     operation_id="listModerationCourses",
     summary="Найти карточку для модерации",
     description=(
-        "Укажите ID карточки или кабинета. Если заданы оба параметра, применяются оба. "
-        "Возвращаются идентификаторы, ревизия и состояние публикации."
+        "Без фильтров возвращаются все карточки постранично. Если заданы оба ID, применяются оба фильтра. "
+        "Возвращаются название карточки, имя организатора, идентификаторы, ревизия и состояние публикации."
     ),
     responses=_admin_responses(
         200, "Только сведения, необходимые для выбора карточки."
@@ -1447,3 +1447,25 @@ def organizer_unpublish_course(
             expected_revision=data.expected_revision,
         )
         return organizer_http.CourseStatus.from_status(status)
+
+
+@app.post(
+    "/api/v1/organizer/courses/{id}/delete",
+    tags=_ORGANIZER_TAGS,
+    operation_id="deleteOwnCourse",
+    status_code=204,
+    summary="Удалить свою карточку",
+    responses=_organizer_responses(204, "Карточка удалена.", write=True, validation=True,
+                                  missing=True, conflicts=(_REVISION_CONFLICT,)),
+    openapi_extra=_ORGANIZER_REVISION_EXTRA,
+)
+def organizer_delete_course(
+    request: Request,
+    response: Response,
+    course_id: Annotated[UrlId, Path(alias="id")],
+    protected: tuple[str, organizer_http.ExpectedRevision] = _ORGANIZER_REVISION_BODY,
+) -> None:
+    token, data = protected
+    with _organizer_transaction(request, response) as connection:
+        require_session(connection, token, role="organizer")
+        courses.delete_course(connection, token, course_id=course_id, expected_revision=data.expected_revision)

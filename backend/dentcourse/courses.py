@@ -323,6 +323,14 @@ def unpublish_course(
         return _status(course)
 
 
+def delete_course(connection: Connection, token: str, *, course_id: int, expected_revision: int) -> None:
+    with connection.begin_nested():
+        course = _owned_course(connection, token, course_id, lock=True)
+        _check_revision(course, expected_revision)
+        connection.execute(delete(_versions).where(_versions.c.course_id == course.id))
+        connection.execute(delete(_courses).where(_courses.c.id == course.id))
+
+
 def block_course(
     connection: Connection,
     admin_token: str,

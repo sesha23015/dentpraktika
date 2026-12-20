@@ -67,6 +67,8 @@
   .page-head{margin-bottom:20px}.page-head p{margin-top:6px;color:var(--muted)}
   .notice{border:1px solid #c8e8d4;border-radius:12px;padding:13px 15px;background:var(--mint);color:var(--forest);display:grid;gap:5px;font-size:14px}
   .notice .button{justify-self:start;margin-top:4px}.notice.error{border-color:#efd3ce;background:#fff0ee;color:var(--danger)}
+  .button.secondary.danger{color:var(--danger)}
+  .button.secondary.danger:hover{border-color:#d7a09a;background:#fff0ee}
   .table{overflow:hidden;padding:0}.course-list{display:grid;margin:0;padding:0;list-style:none}
   .course-list li{padding:16px 18px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.05fr) minmax(120px,1fr) auto;align-items:center;gap:12px;border-top:1px solid var(--line)}
   .course-list li:first-child{border-top:0}.table-top{background:#eef5ef;font-size:13px;font-weight:650;color:var(--muted)}

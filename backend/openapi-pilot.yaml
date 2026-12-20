@@ -585,6 +585,37 @@ paths:
         '422': {$ref: '#/components/responses/Invalid'}
         '409': {$ref: '#/components/responses/RevisionConflict'}
         '500': {$ref: '#/components/responses/Internal'}
+  /api/v1/organizer/courses/{id}/delete:
+    post:
+      operationId: deleteOwnCourse
+      summary: Удалить свою карточку
+      tags: [Организатор]
+      x-access: organizer
+      security: [{SessionCookie: []}]
+      parameters:
+      - {$ref: '#/components/parameters/Origin'}
+      - {$ref: '#/components/parameters/Csrf'}
+      - in: path
+        name: id
+        required: true
+        schema: {$ref: '#/components/schemas/Id'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExpectedRevision'}
+            example: {expected_revision: 3}
+      description: Удаляет карточку и её версии.
+      responses:
+        '204':
+          description: Карточка удалена.
+        '401': {$ref: '#/components/responses/LoginRequired'}
+        '403': {$ref: '#/components/responses/ProtectedWriteDenied'}
+        '503': {$ref: '#/components/responses/AuthUnavailable'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '422': {$ref: '#/components/responses/Invalid'}
+        '409': {$ref: '#/components/responses/RevisionConflict'}
+        '500': {$ref: '#/components/responses/Internal'}
   /api/v1/admin/organizers:
     get:
       operationId: listOrganizerAccounts
@@ -744,7 +775,7 @@ paths:
       tags: [Администратор]
       x-access: admin
       security: [{SessionCookie: []}]
-      description: Укажите ID карточки или кабинета. Если заданы оба параметра, применяются оба. Возвращаются идентификаторы, ревизия и состояние публикации.
+      description: Без фильтров возвращаются все карточки постранично. Фильтры по ID карточки и кабинета можно сочетать.
       parameters:
       - in: query
         name: course_id
@@ -770,7 +801,7 @@ paths:
               schema: {$ref: '#/components/schemas/ModerationPage'}
               example:
                 items:
-                - {course_id: 42, organizer_id: 11, revision: 3, publication_state: unpublished}
+                - {course_id: 42, organizer_id: 11, revision: 3, publication_state: unpublished, title: Учебный курс, organizer_name: Учебный центр}
                 next_cursor: null
         '401': {$ref: '#/components/responses/LoginRequired'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1391,6 +1422,20 @@ components:
           type: string
           enum: [unpublished, published, blocked]
         organizer_id: {$ref: '#/components/schemas/Id'}
+    ModerationListItem:
+      type: object
+      additionalProperties: false
+      required: [course_id, revision, publication_state, organizer_id, title, organizer_name]
+      properties:
+        course_id: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        publication_state: {type: string, enum: [unpublished, published, blocked]}
+        organizer_id: {$ref: '#/components/schemas/Id'}
+        title:
+          anyOf:
+          - {type: string}
+          - {type: 'null'}
+        organizer_name: {type: string}
     ModerationPage:
       type: object
       additionalProperties: false
@@ -1398,7 +1443,7 @@ components:
       properties:
         items:
           type: array
-          items: {$ref: '#/components/schemas/ModerationCourse'}
+          items: {$ref: '#/components/schemas/ModerationListItem'}
         next_cursor:
           anyOf:
           - {$ref: '#/components/schemas/AdminCursor'}

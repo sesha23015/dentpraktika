@@ -463,7 +463,7 @@ class AdminHttpTests(PostgreSQLHttpTests):
         original = self.assert_visible(course.course_id, True)
         self.assertIn("Вымышленная эндодонтия", original["title"])
         page = self.lookup(MODERATION, organizer_id=self.owner_id, limit=1)
-        self.assertEqual(set(page["items"][0]), MODERATION_FIELDS)
+        self.assertEqual(set(page["items"][0]), MODERATION_FIELDS | {"title", "organizer_name"})
         self.assertEqual(page["items"][0]["course_id"], course.course_id)
         self.assertEqual(
             self.lookup(
@@ -479,6 +479,8 @@ class AdminHttpTests(PostgreSQLHttpTests):
                         "organizer_id": self.owner_id,
                         "revision": other_course.revision,
                         "publication_state": "published",
+                        "title": f"Закрытый черновик {self.marker}",
+                        "organizer_name": self.owner["name"],
                     }
                 ],
                 "next_cursor": None,
@@ -542,7 +544,8 @@ class AdminHttpTests(PostgreSQLHttpTests):
         self.assert_visible(other_course.course_id, False)
         self.assert_visible(unaffected.course_id, True)
         self.assertEqual(
-            self.lookup(MODERATION, course_id=course.course_id)["items"], [blocked]
+            [{key: value for key, value in item.items() if key in MODERATION_FIELDS}
+             for item in self.lookup(MODERATION, course_id=course.course_id)["items"]], [blocked]
         )
         self.assertEqual(
             self.lookup(MODERATION, course_id=other_course.course_id)["items"][0][

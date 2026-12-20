@@ -18,7 +18,7 @@ from sqlalchemy.engine import Connection
 
 from dentcourse import access
 from dentcourse.http_models import JsonId, MAX_HTTP_ID, UrlId, read_url_id
-from dentcourse.models import Course
+from dentcourse.models import Course, CourseVersion
 
 
 ADMIN_MAX_BYTES = 64 * 1024
@@ -104,13 +104,6 @@ class ModerationQuery(_AdminQuery):
         default=None, description="Точный ID карточки."
     )
 
-    @model_validator(mode="after")
-    def require_filter(self):
-        if self.organizer_id is None and self.course_id is None:
-            raise ValueError("A course or organizer ID is required")
-        return self
-
-
 class _Projection(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
@@ -135,8 +128,13 @@ class ModerationCourse(_Projection):
     publication_state: _PUBLICATION_STATES
 
 
+class ModerationListItem(ModerationCourse):
+    title: str | None
+    organizer_name: str
+
+
 class ModerationPage(_Projection):
-    items: list[ModerationCourse]
+    items: list[ModerationListItem]
     next_cursor: _AdminCursor | None
 
 
@@ -208,11 +206,16 @@ def list_moderation_courses(
 ) -> ModerationPage:
     collection = b"c"
     after = _cursor_start(query.cursor, collection)
+    draft = CourseVersion.__table__.alias("moderation_draft")
     statement = select(
         _courses.c.id.label("course_id"),
         _courses.c.organizer_id,
         _courses.c.revision,
         _courses.c.publication_state,
+        draft.c.title,
+        _organizers.c.name.label("organizer_name"),
+    ).join(_organizers, _organizers.c.id == _courses.c.organizer_id).join(
+        draft, (draft.c.course_id == _courses.c.id) & (draft.c.kind == "draft")
     ).where(_courses.c.id > after)
     if query.course_id is not None:
         statement = statement.where(_courses.c.id == query.course_id)
@@ -222,6 +225,6 @@ def list_moderation_courses(
         statement.order_by(_courses.c.id).limit(query.limit + 1)
     ).all()
     return ModerationPage(
-        items=[ModerationCourse.model_validate(row) for row in rows[: query.limit]],
+        items=[ModerationListItem.model_validate(row) for row in rows[: query.limit]],
         next_cursor=_next_cursor(rows, query.limit, collection, "course_id"),
     )

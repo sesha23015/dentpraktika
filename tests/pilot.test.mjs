@@ -140,6 +140,13 @@ test("P1.2: администратор создаёт кабинет, орган
   const privateCard = await page.request.get("/api/v1/organizer/courses/" + courseId);
   assert.equal(privateCard.status(), 404);
   assert.ok(!(await privateCard.text()).includes(title));
+  if (!video) {
+    const token = (await (await page.request.get("/api/v1/auth/session")).json()).csrf_token;
+    const forbiddenDelete = await page.request.post("/api/v1/organizer/courses/" + courseId + "/delete", {
+      headers: { Origin: origin.origin, "X-CSRF-Token": token }, data: { expected_revision: 1 },
+    });
+    assert.equal(forbiddenDelete.status(), 404);
+  }
   await page.getByRole("button", { name: "Выйти" }).click();
   await page.getByRole("link", { name: "Вход" }).waitFor();
 
@@ -153,6 +160,42 @@ test("P1.2: администратор создаёт кабинет, орган
   await page.getByText("Курс снят с публикации.", { exact: true }).waitFor();
   assert.equal((await page.request.get("/api/v1/courses/" + courseId)).status(), 404);
   await hold(5000);
+  if (video) return;
+
+  await page.getByRole("button", { name: "Выйти", exact: true }).click();
+  await page.getByRole("link", { name: "Вход", exact: true }).waitFor();
+  await signIn(page, "demo-admin", password);
+  await page.getByRole("button", { name: "Все курсы", exact: true }).click();
+  await page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true }).waitFor();
+  await page.getByLabel("ID карточки").fill(courseId);
+  await page.getByRole("button", { name: "Найти карточку", exact: true }).click();
+  await page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true }).waitFor({ state: "hidden" });
+  const coursePanel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: title + " — расширенная программа", exact: true }) });
+  await coursePanel.getByRole("button", { name: "Заблокировать публикацию" }).click();
+  await coursePanel.getByRole("button", { name: "Разрешить публикацию" }).click();
+  await coursePanel.getByRole("button", { name: "Заблокировать публикацию" }).waitFor();
+
+  await page.getByLabel("Логин организатора").fill(organizer);
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
+  const updatedPassword = randomUUID();
+  await page.getByLabel("Новый пароль").fill(updatedPassword);
+  await page.getByRole("button", { name: "Сменить пароль" }).click();
+  await page.getByText("Пароль изменён.", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Отключить доступ" }).click();
+  await page.getByRole("button", { name: "Вернуть доступ" }).click();
+  await page.getByRole("button", { name: "Отключить доступ" }).waitFor();
+  await page.getByRole("button", { name: "Выйти", exact: true }).click();
+  await page.getByRole("link", { name: "Вход", exact: true }).waitFor();
+
+  await signIn(page, organizer, updatedPassword);
+  await page.goto(origin + "#edit/" + courseId);
+  await page.getByRole("button", { name: "Опубликовать", exact: true }).click();
+  await page.getByText("Курс опубликован в каталоге.", { exact: true }).waitFor();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Удалить курс", exact: true }).click();
+  await page.getByRole("heading", { name: "Мои курсы", exact: true }).waitFor();
+  assert.equal((await page.request.get("/api/v1/organizer/courses/" + courseId)).status(), 404);
+  assert.equal((await page.request.get("/api/v1/courses/" + courseId)).status(), 404);
 });
 
 test("P1.1: запрос по программе, фильтры по городу и цене, пустой результат и сброс", { skip: Boolean(video), timeout: 40000 }, async t => {

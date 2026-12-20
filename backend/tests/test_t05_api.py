@@ -248,6 +248,7 @@ class HttpTests(PostgreSQLHttpTests):
                 "/api/v1/organizer/courses/{id}",
                 "/api/v1/organizer/courses/{id}/publish",
                 "/api/v1/organizer/courses/{id}/unpublish",
+                "/api/v1/organizer/courses/{id}/delete",
             },
         )
         error = schema["paths"]["/api/v1/health/ready"]["get"]["responses"]["503"]

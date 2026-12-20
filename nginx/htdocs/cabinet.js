@@ -85,9 +85,21 @@ export async function editorView({ api, id }) {
   const indicator = box("");
   const publish = button("Опубликовать");
   const unpublish = button("Снять с публикации", () => writePublication("unpublish"), "secondary");
+  const remove = button("Удалить курс", async () => {
+    if (!window.confirm("Удалить курс и все его версии? Это действие нельзя отменить.")) return;
+    refresh(true);
+    feedback.replaceChildren();
+    try {
+      await api(path + "/delete", { method: "POST", body: { expected_revision: status.revision } });
+      location.hash = route("cabinet");
+    } catch (error) {
+      showError(error);
+      refresh();
+    }
+  }, "secondary danger");
   const publication = box("panel stack publish-box", el("h2", { class: "section-label" }, "Публикация"),
     indicator, el("p", { class: "muted" }, "Сохраняйте изменения в черновике. Они появятся в каталоге после публикации."),
-    publish, unpublish);
+    publish, unpublish, remove);
   const conflict = button("Перечитать карточку", () => location.reload(), "secondary");
   conflict.hidden = true;
 
@@ -109,7 +121,7 @@ export async function editorView({ api, id }) {
   form.id = "course-editor";
   publish.setAttribute("form", form.id);
   const save = form.querySelector('button[type="submit"]');
-  const controls = [save, publish, unpublish];
+  const controls = [save, publish, unpublish, remove];
 
   function refresh(busy = false) {
     indicator.replaceChildren(statusPill(status.publication_state));
@@ -227,8 +239,35 @@ export function adminView({ api }) {
     field("ID карточки", input("course_id", "", { required: true, pattern: "[1-9][0-9]*", inputmode: "numeric" })),
     banner(), box("", button("Найти карточку", null, "secondary")));
   const moderationResult = box("stack");
+  const allCourses = button("Все курсы", () => loadAllCourses(), "secondary");
+  let listVersion = 0;
+  async function loadAllCourses(cursor) {
+    const version = cursor ? listVersion : ++listVersion;
+    allCourses.disabled = true;
+    try {
+      const page = await api("/admin/courses" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+      if (version !== listVersion) return;
+      if (cursor) moderationResult.querySelector(".moderation-more")?.remove();
+      else moderationResult.replaceChildren();
+      moderationResult.append(...page.items.map(moderationPanel));
+      if (!cursor && !page.items.length) moderationResult.append(message("Курсов пока нет."));
+      if (page.next_cursor) {
+        const more = button("Показать ещё курсы", async () => {
+          more.disabled = true;
+          try { await loadAllCourses(page.next_cursor); } finally { more.disabled = false; }
+        }, "secondary");
+        moderationResult.append(box("moderation-more", more));
+      }
+    } catch (error) {
+      if (version === listVersion) moderationResult.append(message(error.message, true));
+    } finally {
+      allCourses.disabled = false;
+    }
+  }
   handleForm(moderation, async data => {
+    const version = ++listVersion;
     const page = await api("/admin/courses?" + new URLSearchParams(data));
+    if (version !== listVersion) return;
     moderationResult.replaceChildren(...page.items.map(moderationPanel));
     if (!page.items.length) moderationResult.append(message("Карточка не найдена."));
   });
@@ -242,17 +281,18 @@ export function adminView({ api }) {
       try {
         const updated = await api("/admin/courses/" + course.course_id + (blocked ? "/permit-publication" : "/block"),
           { method: "POST", body: { expected_revision: course.revision } });
-        panel.replaceWith(moderationPanel(updated));
+        panel.replaceWith(moderationPanel({ ...course, ...updated }));
       } catch (error) {
         feedback.append(message(error.message, true));
         toggle.disabled = false;
       }
     }, "secondary");
-    const panel = box("panel stack", el("strong", {}, "Карточка № " + course.course_id),
+    const panel = box("panel stack", el("h3", {}, course.title || "Курс без названия"),
+      el("p", { class: "muted" }, "Карточка № " + course.course_id + " · " + course.organizer_name),
       box("", statusPill(course.publication_state)), feedback, box("", toggle));
     return panel;
   }
-  return [box("page-head", heading("Администрирование")),
+  return [box("page-head", heading("Администрирование"), allCourses),
     box("detail-grid", box("stack", form, lookup, result), box("stack", moderation, moderationResult))];
 }
 

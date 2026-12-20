@@ -1,6 +1,6 @@
 import { el, box, link, button, message } from "./ui.js";
 import { catalogView, courseView } from "./catalog.js?v=entry";
-import { loginView, registrationView, organizerView, editorView, adminView } from "./cabinet.js?v=entry";
+import { loginView, registrationView, organizerView, editorView, adminView } from "./cabinet.js?v=moderation";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
