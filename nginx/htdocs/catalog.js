@@ -1,6 +1,6 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
   dateRange, formatName, formats, externalLink, options, handleForm } from "./ui.js";
-import { recordEvent } from "./analytics.js";
+import { recordEvent } from "./analytics.js?v=consent";
 
 const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
 const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };

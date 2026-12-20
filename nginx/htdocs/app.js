@@ -1,7 +1,7 @@
 import { el, box, link, button, message } from "./ui.js";
-import { catalogView, courseView } from "./catalog.js?v=tooth";
+import { catalogView, courseView } from "./catalog.js?v=consent";
 import { loginView, organizerView, editorView, adminView } from "./cabinet.js";
-import { recordEvent } from "./analytics.js";
+import { mountAnalyticsSettings, recordEvent } from "./analytics.js?v=consent";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
@@ -95,6 +95,7 @@ async function render() {
 }
 
 setSession(null);
+mountAnalyticsSettings(document.querySelector("#analytics-settings"));
 setSession(await api("/auth/session").catch(() => null));
 window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);

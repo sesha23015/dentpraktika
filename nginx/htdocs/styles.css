@@ -89,3 +89,7 @@
   .analytics-totals{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
   .analytics-totals dd{font-size:27px}
   section[aria-labelledby=analytics-title]{margin-bottom:20px}
+  .analytics-settings{padding-block:0 20px}
+  .consent-panel p{max-width:76ch;color:var(--muted);font-size:14px}
+  .consent-panel details p{padding:10px 0 0}
+  .consent-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px}

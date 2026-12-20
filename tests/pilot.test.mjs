@@ -54,6 +54,13 @@ test("P1.2: администратор создаёт кабинет, орган
     status: 200, contentType: "text/html; charset=utf-8",
     body: "<title>Учебный центр</title><h1>Страница организатора курса</h1>",
   }));
+  if (video) {
+    await page.goto(origin + "#catalog");
+    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
+    await page.getByRole("heading", { name: "Курсы для стоматологов" }).waitFor();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await hold(6000);
+  }
   await signIn(page, "demo-admin", password);
   await page.getByRole("heading", { name: "Администрирование" }).waitFor();
   const authCookie = (await context.cookies()).find(cookie => cookie.name === "__Host-dentcourse_session");
@@ -206,6 +213,16 @@ test("Аналитика считает действия в каталоге и 
     })).status(), 422);
 
     await page.getByRole("searchbox").fill("эндодонтия");
+    await page.getByRole("button", { name: "Найти", exact: true }).click();
+    await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
+    await page.reload();
+    await page.getByText("Аналитика выключена", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Каталог курсов", exact: true }).click();
+    await page.getByRole("button", { name: "Настройки аналитики" }).click();
+    await page.getByRole("button", { name: "Разрешить аналитику" }).click();
+
+    await page.getByRole("searchbox").fill("эндодонтия");
     await observe("search", () => page.getByRole("button", { name: "Найти", exact: true }).click());
     await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
     await observe("course_open", () => page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true })
@@ -213,6 +230,12 @@ test("Аналитика считает действия в каталоге и 
     const opened = context.waitForEvent("page");
     await observe("organizer_click", () => page.getByRole("link", { name: "К организатору" }).click());
     await (await opened).close();
+
+    await page.getByRole("button", { name: "Настройки аналитики" }).click();
+    await page.getByRole("button", { name: "Отклонить аналитику" }).click();
+    await page.reload();
+    await page.getByText("Аналитика выключена", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Программа курса" }).waitFor();
 
     await signIn(page, "demo-admin", password);
     await page.getByRole("heading", { name: "Аналитика каталога" }).waitFor();
