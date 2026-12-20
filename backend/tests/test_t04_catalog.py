@@ -637,9 +637,6 @@ class CatalogTests(unittest.TestCase):
     def test_db03_upgrade_downgrade_and_repeat_preserve_0001_rows(self):
         def rows():
             with self.engine.connect() as connection:
-                historical = sa.MetaData()
-                tables = [sa.Table(table.name, historical, autoload_with=connection)
-                          for table in Base.metadata.sorted_tables]
                 return [
                     connection.execute(
                         table.select().order_by(*table.primary_key)
@@ -649,6 +646,11 @@ class CatalogTests(unittest.TestCase):
 
         command.downgrade(self.alembic, "0001")
         try:
+            # Compare the same baseline columns after newer migrations add fields.
+            historical = sa.MetaData()
+            with self.engine.connect() as connection:
+                tables = [sa.Table(table.name, historical, autoload_with=connection)
+                          for table in Base.metadata.sorted_tables]
             published = self.add(title="Опубликованная карточка")
             closed = self.add(title="Закрытая карточка")
             self.call(courses.block_course, self.admin, **self.course_arg(closed))
