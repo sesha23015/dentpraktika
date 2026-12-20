@@ -155,6 +155,7 @@ test("P1.1: запрос по программе, фильтры по город
   await page.goto(origin + "#catalog");
   await page.getByLabel("Город", { exact: false }).selectOption({ label: "Ростов-на-Дону" });
   await page.getByRole("button", { name: "Применить фильтры" }).click();
+  await page.getByRole("heading", { name: "Коффердам: работа в боковом отделе" }).waitFor({ state: "hidden" });
   await page.getByRole("heading", { name: "Эндодонтия с нуля", exact: true }).waitFor();
   await page.getByRole("heading", { name: "Дентальная фотография на старте", exact: true }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "Коффердам: работа в боковом отделе" }).count(), 0);
