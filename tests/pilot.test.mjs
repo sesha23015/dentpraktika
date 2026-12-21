@@ -145,16 +145,10 @@ test("P1.2: администратор создаёт кабинет, орган
   assert.equal(await page.getByRole("link", { name: "ДентКурс", exact: true }).count(), 1);
   const published = await (await courseResponse).json();
   assert.equal(published.display_tzid, "Europe/Moscow");
-  const schedule = new Intl.DateTimeFormat("ru-RU", {
-    dateStyle: "long", timeStyle: "short", timeZone: published.display_tzid,
-  });
-  for (const [label, value] of [["Начало", published.starts_at], ["Окончание", published.ends_at]]) {
-    const time = page.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("time");
-    assert.equal(await time.getAttribute("datetime"), value);
-    assert.equal(await time.textContent(), schedule.format(new Date(value)));
-  }
-  const zone = page.locator("dl > div").filter({ has: page.getByText("Часовой пояс", { exact: true }) });
-  assert.equal(await zone.locator("dd").textContent(), "Москва");
+  await page.getByText("Даты", { exact: true }).waitFor();
+  const hours = page.locator("dl > div").filter({ has: page.getByText("Время проведения", { exact: true }) });
+  assert.match(await hours.locator("dd").innerText(), /^10:00–15:00 МСК/);
+  assert.match(await hours.locator("dd").innerText(), /Начало в первый день, окончание в последний/);
   await page.getByText(requirements, { exact: true }).waitFor();
   assert.equal(await page.locator("main script").count(), 0);
   assert.match(await page.locator(".cost").innerText(), /14\s500,5\s₽/);
@@ -282,13 +276,67 @@ test("P1.1: запрос по программе, фильтры по город
 });
 
 
+test("Метрика: отказ сохраняется, согласие включает три цели, отзыв отключает счётчик", { skip: Boolean(video), timeout: 40000 }, async t => {
+  const context = await browserFixture(t);
+  const page = await context.newPage();
+  let configRequests = 0;
+  let scriptRequests = 0;
+  await context.route("**/metrika-config.json", route => {
+    configRequests++;
+    return route.fulfill({ json: { counterId: 123456 } });
+  });
+  await context.route("https://mc.yandex.ru/metrika/tag.js?id=123456", route => {
+    scriptRequests++;
+    return route.fulfill({ contentType: "application/javascript", body: `
+      window.metrikaCalls = window.ym.a.map(call => Array.from(call));
+      window.ym = (...call) => window.metrikaCalls.push(call);
+    ` });
+  });
+  await context.route("https://example.com/", route => route.fulfill({ body: "Organizer" }));
+
+  await page.goto(origin + "#catalog");
+  await page.getByRole("link", { name: "Как обрабатываются данные" }).click();
+  await page.getByRole("heading", { name: "Обработка данных для аналитики" }).waitFor();
+  await page.getByRole("link", { name: "Вернуться в каталог" }).click();
+  await page.getByRole("button", { name: "Отклонить" }).click();
+  await page.reload();
+  await page.getByRole("link", { name: "Эндодонтия с нуля", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Настройки аналитики" }).count(), 1);
+  assert.equal(configRequests, 0);
+  assert.equal(scriptRequests, 0);
+
+  await page.getByRole("button", { name: "Настройки аналитики" }).click();
+  await page.getByRole("button", { name: "Разрешить аналитику" }).click();
+  await page.waitForFunction(() => window.metrikaCalls?.some(call => call[1] === "init"));
+  await page.getByRole("searchbox").fill("эндодонтия");
+  await page.getByRole("button", { name: "Найти", exact: true }).click();
+  await page.getByRole("link", { name: "Поиск · эндодонтия ×", exact: true }).waitFor();
+  await page.getByRole("link", { name: "Эндодонтия с нуля", exact: true }).click();
+  const popup = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "Купить курс", exact: true }).click();
+  await (await popup).close();
+  await page.waitForFunction(() => window.metrikaCalls?.some(call => call[2] === "organizer_click"));
+  assert.deepEqual(await page.evaluate(() => window.metrikaCalls.filter(call => call[1] === "reachGoal")), [
+    [123456, "reachGoal", "search"],
+    [123456, "reachGoal", "course_open"],
+    [123456, "reachGoal", "organizer_click"],
+  ]);
+  assert.equal(scriptRequests, 1);
+  assert.equal(configRequests, 1);
+
+  await page.getByRole("button", { name: "Настройки аналитики" }).click();
+  const reloaded = page.waitForEvent("load");
+  await page.getByRole("button", { name: "Отклонить" }).click();
+  await reloaded;
+  await page.getByRole("link", { name: "Купить курс", exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => typeof window.ym), "undefined");
+  assert.equal(scriptRequests, 1);
+  assert.equal(configRequests, 1);
+});
+
 test("Покупка открывает сайт организатора, форма входа доступна без регистрации", { skip: Boolean(video), timeout: 40000 }, async t => {
   const context = await browserFixture(t);
   const page = await context.newPage();
-  const events = [];
-  page.on("request", request => {
-    if (request.url().endsWith("/analytics/events")) events.push(request.url());
-  });
   await context.route("https://example.com/", route => route.fulfill({ body: "Organizer" }));
   await page.goto(origin + "#catalog");
   await page.getByRole("searchbox").fill("эндодонтия");
@@ -301,8 +349,7 @@ test("Покупка открывает сайт организатора, фо�
   await organizer.waitForURL("https://example.com/");
   await organizer.close();
   assert.equal(await page.getByRole("link", { name: "Создать учебный аккаунт" }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Настройки аналитики" }).count(), 0);
-  assert.deepEqual(events, []);
+  await page.getByRole("button", { name: "Разрешить аналитику" }).waitFor();
 
   await page.getByRole("link", { name: "Вход", exact: true }).click();
   await page.getByRole("heading", { name: "Вход в кабинет" }).waitFor();

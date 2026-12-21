@@ -1,6 +1,7 @@
 import { el, box, link, button, message } from "./ui.js?v=russian";
-import { catalogView, courseView } from "./catalog.js?v=russian";
+import { catalogView, courseView } from "./catalog.js?v=local-metrika";
 import { loginView, organizerView, editorView, adminView } from "./cabinet.js?v=russian";
+import { mountAnalyticsSettings, recordGoal, trackPublicPage } from "./analytics.js?v=local-metrika";
 
 const main = document.querySelector("#app");
 const navigation = document.querySelector("#navigation");
@@ -84,6 +85,8 @@ async function render() {
     const content = await views[page]({ api, id, params: new URLSearchParams(query), setSession, session });
     if (current !== renderId) return;
     main.replaceChildren(...[content].flat());
+    if (page === "catalog" || page === "course") trackPublicPage();
+    if (page === "course") recordGoal("course_open");
   } catch (error) {
     if (current !== renderId) return;
     main.replaceChildren(box("panel stack", message(error.message, true),
@@ -97,6 +100,7 @@ async function render() {
 }
 
 setSession(null);
+mountAnalyticsSettings(document.querySelector("#analytics-settings"));
 setSession(await api("/auth/session").catch(() => null));
 document.addEventListener("invalid", ({ target }) => {
   target.setCustomValidity(target.validity.valueMissing ? "Заполните это поле." : "Проверьте значение в этом поле.");

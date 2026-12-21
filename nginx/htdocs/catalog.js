@@ -1,9 +1,23 @@
 import { el, box, link, field, input, select, choices, button, pill, message, price,
-  dateRange, timeZoneLabel, formatName, formats, externalLink, options, handleForm,
+  formatName, formats, externalLink, options, handleForm,
   dateField, dateInputValue, parseDateInput, directionName } from "./ui.js?v=russian";
 
-const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
-const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", visitorZone); return query; };
+import { recordGoal } from "./analytics.js?v=local-metrika";
+
+const moscow = "Europe/Moscow";
+const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeZone: moscow });
+const clockFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: moscow });
+const apiQuery = params => { const query = new URLSearchParams(params); query.set("tzid", moscow); return query; };
+
+function courseSchedule({ starts_at, ends_at }) {
+  const start = new Date(starts_at);
+  const end = new Date(ends_at);
+  return {
+    dates: dateFormat.formatRange(start, end),
+    hours: `${clockFormat.format(start)}–${clockFormat.format(end)} МСК`,
+    multipleDays: dateFormat.format(start) !== dateFormat.format(end),
+  };
+}
 
 const fields = ["search", "direction_ids", "level_ids", "city_id", "format", "date_from", "date_to",
   "min_price_rub", "max_price_rub"];
@@ -22,10 +36,11 @@ function hero() {
 
 function card(course, params) {
   const target = catalogLink(params, course.course_id);
+  const { dates, hours, multipleDays } = courseSchedule(course);
   return el("article", { class: "card" },
     box("pills", pill(formatName(course.format)), course.levels.map(level => pill(level, "neutral"))),
     el("h3", {}, link(course.title, target)),
-    el("p", {}, [dateRange(course, true), course.city?.name].filter(Boolean).join(" · ")),
+    el("p", {}, [dates, multipleDays ? null : hours, course.city?.name].filter(Boolean).join(" · ")),
     box("price-row", el("strong", {}, price(course.price_rub))));
 }
 
@@ -67,6 +82,7 @@ export async function catalogView({ api, params }) {
         if (value) query.append(name, name === "date_from" || name === "date_to" ? parseDateInput(value) : value);
       }
     }
+    if (query.size) recordGoal("search");
     location.hash = catalogLink(query);
   };
   const directions = filters.directions.map(item => ({ ...item, name: directionName(item.name) }));
@@ -125,12 +141,14 @@ export async function catalogView({ api, params }) {
 
 export async function courseView({ api, id, params }) {
   const course = await api("/courses/" + id + "?" + apiQuery());
+  const { dates, hours, multipleDays } = courseSchedule(course);
   const organizerLink = externalLink(course.external_url);
   if (organizerLink) organizerLink.textContent = Number(course.price_rub) === 0 ? "Записаться на курс" : "Купить курс";
+  organizerLink?.addEventListener("click", () => recordGoal("organizer_click"));
+  organizerLink?.addEventListener("auxclick", event => {
+    if (event.button === 1) recordGoal("organizer_click");
+  });
   const detail = (label, value) => box("", el("dt", {}, label), el("dd", {}, value));
-  const timeZone = course.display_tzid || "Europe/Moscow";
-  const schedule = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeStyle: "short", timeZone });
-  const dateTime = value => el("time", { datetime: value }, schedule.format(new Date(value)));
   const copy = text => el("p", {}, text || "Не указано");
   const [lecturerName, ...bio] = (course.lecturer || "").split("\n");
   const portrait = { "Алина Морозова": "alina", "Максим Орлов": "maxim",
@@ -151,8 +169,9 @@ export async function courseView({ api, id, params }) {
         : copy(course.lecturer))),
       box("panel stack", el("h2", { class: "section-label" }, "Условия участия"),
         el("strong", { class: "cost" }, price(course.price_rub)),
-        el("dl", {}, detail("Начало", dateTime(course.starts_at)), detail("Окончание", dateTime(course.ends_at)),
-          detail("Часовой пояс", timeZoneLabel(timeZone)), detail("Формат", formatName(course.format)),
+        el("dl", {}, detail("Даты", dates), detail("Время проведения", [hours, multipleDays
+          ? el("small", { class: "muted" }, el("br"), "Начало в первый день, окончание в последний") : null]),
+          detail("Формат", formatName(course.format)),
           course.city ? detail("Город", course.city.name) : null),
         organizerLink?.hostname === "example.com" ? el("p", { class: "muted" }, "Учебная карточка. Ссылка ведёт на демонстрационную страницу организатора.") : null,
         organizerLink || message("Ссылка организатора недоступна.", true))),

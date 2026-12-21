@@ -1,0 +1,44 @@
+services:
+  nginx:
+    profiles: [local-proxy]
+
+  api:
+    environment:
+      DENTCOURSE_AUTH_ORIGIN: "https://${DENTCOURSE_PUBLIC_HOST:?Set the public hostname}"
+      DENTCOURSE_TRUSTED_PROXY: "172.30.61.2"
+    networks:
+      private: {}
+      proxy:
+        ipv4_address: "172.30.61.3"
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DENTCOURSE_PUBLIC_HOST: "${DENTCOURSE_PUBLIC_HOST:?Set the public hostname}"
+    ports:
+      - "${DENTCOURSE_PUBLIC_BIND:-0.0.0.0}:80:80"
+      - "${DENTCOURSE_PUBLIC_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./nginx/htdocs:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      edge: {}
+      proxy:
+        ipv4_address: "172.30.61.2"
+    restart: unless-stopped
+
+networks:
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.61.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

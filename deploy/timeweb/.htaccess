@@ -1,0 +1,10 @@
+DirectoryIndex index.html
+RewriteEngine On
+RewriteRule ^api/v1(?:/|$) api-proxy.php [END]
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "no-referrer"
+    Header always set X-Frame-Options "DENY"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://mc.yandex.ru; connect-src 'self' https://mc.yandex.ru; img-src 'self' https://mc.yandex.ru; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+</IfModule>

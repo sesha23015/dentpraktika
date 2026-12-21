@@ -1,0 +1,12 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      PGDATA: /var/lib/postgresql/data
+  api:
+    environment:
+      DENTCOURSE_AUTH_ORIGIN: https://dentpraktika-dasha.tw1.ru
+      DENTCOURSE_TRUSTED_PROXY: ""
+  caddy:
+    environment:
+      DENTCOURSE_PUBLIC_HOST: 136-234-151-186.sslip.io

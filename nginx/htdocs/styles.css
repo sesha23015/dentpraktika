@@ -92,4 +92,6 @@
   .lecturer-portrait{width:104px;height:104px;border-radius:16px;background:var(--mint) url("/lecturer-portraits.png") no-repeat;background-size:200% 200%}
   .portrait-alina{background-position:left top}.portrait-maxim{background-position:right top}
   .portrait-daria{background-position:left bottom}.portrait-elena{background-position:right bottom}
+  .analytics-settings{padding-block:0 20px}
+  .analytics-choice p{max-width:68ch;color:var(--muted)}
   .lecturer-profile .stack{flex:1 1 220px;gap:6px}
